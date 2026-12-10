@@ -1,9 +1,10 @@
 import { db } from "./db";
+import { geminiFetch } from "./geminiFetch";
 
 const BUCKET = "product-images";
 
 const HEADERS = {
-  "User-Agent": "ReviewSinceroBot/1.0 (https://review-sincero-one.vercel.app)",
+  "User-Agent": "DetectorDePubliBot/1.0 (https://detector-de-publi.vercel.app)",
   Accept: "application/json,image/*,*/*;q=0.8",
 };
 
@@ -21,34 +22,33 @@ async function isRelevantProductImage(
   if (!apiKey) return true;
 
   const prompt = isVideoThumb
-    ? `Esta thumbnail mostra claramente o produto "${productName}" (aparelho, caixa, item em uso ou close do produto) como foco principal, SEM ser foco no rosto ou corpo de uma pessoa/apresentador? Responda APENAS "SIM" ou "NAO".`
+    ? `Esta thumbnail mostra um aparelho eletrônico, produto ou embalagem relacionado a "${productName}" (mesmo que haja uma pessoa apresentando o review ao lado)? Responda APENAS "SIM" ou "NAO".`
     : `Esta imagem mostra claramente o produto "${productName}" ou um produto muito semelhante da mesma linha/tipo (foto do produto ou do item em uso, sem ser logo genérico ou objeto sem relação)? Responda APENAS "SIM" ou "NAO".`;
 
   try {
     const model = getGeminiModel();
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  inlineData: {
-                    mimeType,
-                    data: buffer.toString("base64"),
-                  },
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    const res = await geminiFetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              {
+                inlineData: {
+                  mimeType,
+                  data: buffer.toString("base64"),
                 },
-                { text: prompt },
-              ],
-            },
-          ],
-        }),
-        signal: AbortSignal.timeout(8000),
-      }
-    );
+              },
+              { text: prompt },
+            ],
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
 
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
@@ -158,7 +158,8 @@ async function tryCandidates(
   productId: string,
   productName: string,
   candidates: string[],
-  isVideoThumb = false
+  isVideoThumb = false,
+  skipGeminiCheck = false
 ): Promise<string | null> {
   const supabase = db();
 
@@ -166,11 +167,11 @@ async function tryCandidates(
     try {
       const imgRes = await fetch(sourceUrl, {
         headers: {
-          "User-Agent": "ReviewSinceroBot/1.0 (https://review-sincero-one.vercel.app)",
+          "User-Agent": "DetectorDePubliBot/1.0 (https://detector-de-publi.vercel.app)",
           Referer: isVideoThumb ? "https://www.youtube.com/" : "https://commons.wikimedia.org/",
           Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
         },
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(5000),
       });
       if (!imgRes.ok) {
         console.warn("IMG FETCH HTTP:", sourceUrl, imgRes.status);
@@ -189,8 +190,10 @@ async function tryCandidates(
       const buffer = Buffer.from(await imgRes.arrayBuffer());
       if (buffer.byteLength < 2048 || buffer.byteLength > 4 * 1024 * 1024) continue;
 
-      const valid = await isRelevantProductImage(productName, buffer, contentType, isVideoThumb);
-      if (!valid) continue;
+      if (!skipGeminiCheck) {
+        const valid = await isRelevantProductImage(productName, buffer, contentType, isVideoThumb);
+        if (!valid) continue;
+      }
 
       const filePath = `${productId}.${ext}`;
       const { error: uploadError } = await supabase.storage
@@ -258,14 +261,14 @@ export async function ensureProductImage(
     console.log("IMG EXATA:", productName, { wiki: wkExact.length, openverse: ovExact.length });
 
     if (exactCandidates.length > 0) {
-      const saved = await tryCandidates(productId, productName, exactCandidates, false);
+      const saved = await tryCandidates(productId, productName, exactCandidates, false, false);
       if (saved) return saved;
     }
 
     const brand = (prod?.brand || productName.split(/\s+/)[0] || "").trim();
     const subLabel =
       prod?.category_sub === "tvs"
-        ? "TV"
+        ? "television"
         : prod?.category_sub === "celulares"
           ? "smartphone"
           : prod?.category_sub === "fones"
@@ -274,8 +277,16 @@ export async function ensureProductImage(
               ? "air fryer"
               : "";
 
-    const fallbackQuery = [brand, subLabel].filter(Boolean).join(" ").trim();
-    if (fallbackQuery && fallbackQuery.toLowerCase() !== productName.toLowerCase()) {
+    const fallbackQueries = Array.from(
+      new Set(
+        [
+          [brand, subLabel].filter(Boolean).join(" ").trim(),
+          subLabel,
+        ].filter((q) => q && q.toLowerCase() !== productName.toLowerCase())
+      )
+    );
+
+    for (const fallbackQuery of fallbackQueries) {
       const [ovFb, wkFb] = await Promise.all([
         findOpenverseCandidates(fallbackQuery, false),
         findWikimediaCandidates(fallbackQuery, false),
@@ -283,7 +294,7 @@ export async function ensureProductImage(
       const fbCandidates = Array.from(new Set([...wkFb, ...ovFb])).slice(0, 6);
       console.log("IMG FALLBACK:", fallbackQuery, { wiki: wkFb.length, openverse: ovFb.length });
       if (fbCandidates.length > 0) {
-        const savedFb = await tryCandidates(productId, productName, fbCandidates, false);
+        const savedFb = await tryCandidates(productId, productName, fbCandidates, false, false);
         if (savedFb) return savedFb;
       }
     }
@@ -294,8 +305,13 @@ export async function ensureProductImage(
 
     if (cleanThumbs.length > 0) {
       console.log("IMG THUMBS:", productName, { count: cleanThumbs.length });
-      const savedThumb = await tryCandidates(productId, productName, cleanThumbs, true);
+      const savedThumb = await tryCandidates(productId, productName, cleanThumbs, true, false);
       if (savedThumb) return savedThumb;
+
+      // Último recurso para não deixar o card sem foto na interface
+      console.log("IMG THUMB FALLBACK DIRETO:", productName);
+      const savedDirectThumb = await tryCandidates(productId, productName, cleanThumbs.slice(0, 2), true, true);
+      if (savedDirectThumb) return savedDirectThumb;
     }
 
     console.log("IMG SEM RESULTADO VALIDO:", productName);
