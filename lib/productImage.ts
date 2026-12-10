@@ -14,10 +14,15 @@ function getGeminiModel(): string {
 async function isRelevantProductImage(
   productName: string,
   buffer: Buffer,
-  mimeType: string
+  mimeType: string,
+  isVideoThumb = false
 ): Promise<boolean> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return true;
+
+  const prompt = isVideoThumb
+    ? `Esta thumbnail mostra claramente o produto "${productName}" (aparelho, caixa, item em uso ou close do produto) como foco principal, SEM ser foco no rosto ou corpo de uma pessoa/apresentador? Responda APENAS "SIM" ou "NAO".`
+    : `Esta imagem mostra claramente o produto "${productName}" ou um produto muito semelhante da mesma linha/tipo (foto do produto ou do item em uso, sem ser logo genérico ou objeto sem relação)? Responda APENAS "SIM" ou "NAO".`;
 
   try {
     const model = getGeminiModel();
@@ -36,9 +41,7 @@ async function isRelevantProductImage(
                     data: buffer.toString("base64"),
                   },
                 },
-                {
-                  text: `Esta imagem mostra claramente o produto "${productName}" ou um produto muito semelhante da mesma linha/tipo (foto do produto ou do item em uso, sem ser logo genérico ou objeto sem relação)? Responda APENAS "SIM" ou "NAO".`,
-                },
+                { text: prompt },
               ],
             },
           ],
@@ -58,7 +61,7 @@ async function isRelevantProductImage(
       .trim()
       .toUpperCase();
 
-    console.log("IMG GEMINI:", productName, "->", answer || "(vazio)");
+    console.log("IMG GEMINI:", productName, isVideoThumb ? "(thumb)" : "(acervo)", "->", answer || "(vazio)");
     return answer.startsWith("SIM");
   } catch (e) {
     console.warn("IMG GEMINI EXCEPTION:", productName, e);
@@ -140,8 +143,7 @@ async function findWikimediaCandidates(query: string, exact = true): Promise<str
         !mime.includes("svg") &&
         size >= 4000
       ) {
-        const cleanUrl = rawUrl.split("?")[0];
-        urls.push(cleanUrl);
+        urls.push(rawUrl.split("?")[0]);
       }
     }
 
@@ -155,7 +157,8 @@ async function findWikimediaCandidates(query: string, exact = true): Promise<str
 async function tryCandidates(
   productId: string,
   productName: string,
-  candidates: string[]
+  candidates: string[],
+  isVideoThumb = false
 ): Promise<string | null> {
   const supabase = db();
 
@@ -164,7 +167,7 @@ async function tryCandidates(
       const imgRes = await fetch(sourceUrl, {
         headers: {
           "User-Agent": "ReviewSinceroBot/1.0 (https://review-sincero-one.vercel.app)",
-          Referer: "https://commons.wikimedia.org/",
+          Referer: isVideoThumb ? "https://www.youtube.com/" : "https://commons.wikimedia.org/",
           Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
         },
         signal: AbortSignal.timeout(4500),
@@ -186,7 +189,7 @@ async function tryCandidates(
       const buffer = Buffer.from(await imgRes.arrayBuffer());
       if (buffer.byteLength < 2048 || buffer.byteLength > 4 * 1024 * 1024) continue;
 
-      const valid = await isRelevantProductImage(productName, buffer, contentType);
+      const valid = await isRelevantProductImage(productName, buffer, contentType, isVideoThumb);
       if (!valid) continue;
 
       const filePath = `${productId}.${ext}`;
@@ -230,7 +233,11 @@ async function tryCandidates(
   return null;
 }
 
-export async function ensureProductImage(productId: string, productName: string): Promise<string | null> {
+export async function ensureProductImage(
+  productId: string,
+  productName: string,
+  videoThumbs: string[] = []
+): Promise<string | null> {
   try {
     const supabase = db();
 
@@ -251,7 +258,7 @@ export async function ensureProductImage(productId: string, productName: string)
     console.log("IMG EXATA:", productName, { wiki: wkExact.length, openverse: ovExact.length });
 
     if (exactCandidates.length > 0) {
-      const saved = await tryCandidates(productId, productName, exactCandidates);
+      const saved = await tryCandidates(productId, productName, exactCandidates, false);
       if (saved) return saved;
     }
 
@@ -276,8 +283,19 @@ export async function ensureProductImage(productId: string, productName: string)
       const fbCandidates = Array.from(new Set([...wkFb, ...ovFb])).slice(0, 6);
       console.log("IMG FALLBACK:", fallbackQuery, { wiki: wkFb.length, openverse: ovFb.length });
       if (fbCandidates.length > 0) {
-        return await tryCandidates(productId, productName, fbCandidates);
+        const savedFb = await tryCandidates(productId, productName, fbCandidates, false);
+        if (savedFb) return savedFb;
       }
+    }
+
+    const cleanThumbs = Array.from(
+      new Set(videoThumbs.map((u) => String(u ?? "").trim()).filter((u) => /^https?:\/\//i.test(u)))
+    ).slice(0, 6);
+
+    if (cleanThumbs.length > 0) {
+      console.log("IMG THUMBS:", productName, { count: cleanThumbs.length });
+      const savedThumb = await tryCandidates(productId, productName, cleanThumbs, true);
+      if (savedThumb) return savedThumb;
     }
 
     console.log("IMG SEM RESULTADO VALIDO:", productName);

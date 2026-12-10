@@ -76,10 +76,11 @@ export async function runAnalysis(productId: string, name: string) {
     text: c.text.replace(/\s+/g, " ").slice(0, PROMPT_COMMENT_MAX_CHARS),
   }));
 
-  // Roda a sumarização e a busca da imagem do produto em paralelo
+// Roda a sumarização e a busca da imagem do produto em paralelo
+  const videoThumbs = videos.map((v: { thumb?: string }) => v.thumb ?? "");
   const [sum] = await Promise.all([
     summarize(name, promptComments),
-    ensureProductImage(productId, name).catch(() => null),
+    ensureProductImage(productId, name, videoThumbs).catch(() => null),
   ]);
 
   const byId = new Map(idx.map(c => [c.cid, c]));
