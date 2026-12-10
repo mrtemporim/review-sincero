@@ -55,14 +55,14 @@ export const Summary = z.preprocess((raw) => {
 export type SummaryT = z.infer<typeof Summary> & { translations?: Record<string, string> };
 
 const PROMPT = `Voce analisa comentarios de YouTube em reviews de um produto. Cada comentario tem um id (c1, c2...).
-1. Ignore perguntas, elogios ao video/youtuber, spam, hype e comentarios que nao sejam relato de quem comprou/usou.
-2. Considere apenas relatos de posse e uso real.
+1. Ignore perguntas, elogios ao video/youtuber, spam e comentarios vazios sem opiniao sobre o produto.
+2. Considere relatos de quem comprou/usou E criticas ou observacoes praticas recorrentes dos usuarios sobre o produto (desempenho, bateria, aquecimento, camera, tela, acabamento, preco, falta de acessorios, armazenamento, durabilidade).
 3. Agrupe em:
-  - alertas_cronicos: problemas, defeitos, pontos fracos, limitacoes, arrependimentos ou decepcoes citados por quem comprou/usou. Extraia o maximo de problemas distintos e comentarios reais que existirem nos relatos, sem resumir tudo em apenas 1 ou 2 pontos se houver mais criticas.
-  - elogios: pontos positivos confirmados na pratica.
+  - alertas_cronicos: problemas, defeitos, pontos fracos, limitacoes praticas, falta de recursos/acessorios, custo-beneficio ruim ou decepcoes citadas nos comentarios. Separe cada problema distinto em seu proprio item (nao junte defeitos diferentes no mesmo titulo) para cobrir todos os pontos negativos relevantes que tiverem respaldo nos comentarios.
+  - elogios: pontos positivos confirmados na pratica ou destacados pelos usuarios.
   - controversias: opinioes divididas ou contraditorias entre usuarios.
-4. Para cada item, preencha "keywords" com 1 a 3 palavras-chave curtas (1 ou 2 palavras cada, ex.: "bateria", "aquecimento", "camera", "tela", "docura", "calor", "fixacao", "projecao") extraidas diretamente do que os comentarios desse item mencionam.
-5. No nivel raiz do JSON, em "quote_keywords", associe CADA cid citado em quote_ids a APENAS UMA palavra-chave principal (ex.: {"c1": ["Calor"], "c2": ["Docura"]}), NUNCA colocando o mesmo cid em duas palavras-chave diferentes.
+4. Para cada item, preencha "keywords" com 1 a 3 palavras-chave curtas (1 ou 2 palavras cada, ex.: "bateria", "aquecimento", "camera", "tela", "carregador", "preco", "fixacao", "projecao") extraidas diretamente do que os comentarios desse item mencionam.
+5. No nivel raiz do JSON, em "quote_keywords", associe CADA cid citado em quote_ids a APENAS UMA palavra-chave principal (ex.: {"c1": ["Bateria"], "c2": ["Carregador"]}), NUNCA colocando o mesmo cid em duas palavras-chave diferentes. Um mesmo cid pode ser citado em dois itens diferentes se o comentario realmente falar de dois problemas distintos.
 6. Ao escrever textos dentro do JSON, use aspas simples ('...') se precisar citar algo dentro de uma frase, nunca aspas duplas (") sem escapar.
 Regras: use SOMENTE os comentarios fornecidos; nao invente; NAO use numeros, contagens ou percentuais; CADA item (em alertas_cronicos, elogios e controversias) SO pode ser criado se houver PELO MENOS 2 comentarios distintos ("quote_ids" com 2 ou mais ids existentes) falando sobre aquele ponto — nunca crie item com apenas 1 comentario; escreva em portugues do Brasil, tom neutro, sem afirmar nada como fato do site ("relatos indicam...").
 Se houver poucos relatos, explique em "limitacoes".

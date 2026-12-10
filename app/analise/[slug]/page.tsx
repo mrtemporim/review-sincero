@@ -3,8 +3,10 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { affiliateLinks } from "@/lib/affiliate";
 import { TAXONOMY } from "@/lib/categories";
+import type { ReclameAquiBrandReport } from "@/lib/reclameAqui";
 import AffiliateButtons from "@/components/AffiliateButtons";
 import TopicSection from "@/components/TopicSection";
+import ProductPlaceholder from "@/components/ProductPlaceholder";
 
 export const revalidate = 600;
 
@@ -64,12 +66,19 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
 
   const s = a.summary_json;
   const videos: { id: string; title: string; channel: string; thumb: string }[] = s.videos ?? [];
+  const raBrand: ReclameAquiBrandReport | null =
+    s.reclame_aqui_brand && typeof s.reclame_aqui_brand === "object"
+      ? (s.reclame_aqui_brand as ReclameAquiBrandReport)
+      : null;
+
+  const hasSidebar = videos.length > 0 || Boolean(raBrand);
 
   const nav = [
-    s.alertas_cronicos?.length ? ["#alertas", "Problemas"] : null,
     s.elogios?.length ? ["#elogios", "Elogios"] : null,
+    s.alertas_cronicos?.length ? ["#alertas", "Problemas"] : null,
     s.controversias?.length ? ["#divergencias", "Divergências"] : null,
     videos.length ? ["#videos", "Vídeos"] : null,
+    raBrand ? ["#reclame-aqui", "Reclame Aqui"] : null,
     ["#compra", "Onde comprar"],
   ].filter(Boolean) as string[][];
 
@@ -85,9 +94,7 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
             className="h-20 w-20 shrink-0 rounded-lg border border-line bg-white object-contain p-2 sm:h-24 sm:w-24"
           />
         ) : (
-          <span className="grid h-20 w-20 shrink-0 place-items-center rounded-lg border border-line bg-surface2 text-2xl font-bold text-ink sm:h-24 sm:w-24 sm:text-4xl">
-            {p.name[0]}
-          </span>
+          <ProductPlaceholder group={p.category_group} sub={p.category_sub} />
         )}
 
         <div className="min-w-0 flex-1">
@@ -124,21 +131,21 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
       <div className="mt-8 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-8">
         <div className="min-w-0 space-y-12">
           <TopicSection
-            id="alertas"
-            tone="red"
-            title="O que o vídeo geralmente não conta"
-            subtitle="Problemas citados por compradores nos comentários."
-            items={s.alertas_cronicos}
-            quotes={s.quotes}
-            quoteKeywords={s.quote_keywords}
-          />
-
-          <TopicSection
             id="elogios"
             tone="green"
             title="O que quem comprou elogia"
             subtitle="Pontos positivos confirmados no uso."
             items={s.elogios}
+            quotes={s.quotes}
+            quoteKeywords={s.quote_keywords}
+          />
+
+          <TopicSection
+            id="alertas"
+            tone="red"
+            title="O que o vídeo geralmente não conta"
+            subtitle="Problemas citados por compradores nos comentários."
+            items={s.alertas_cronicos}
             quotes={s.quotes}
             quoteKeywords={s.quote_keywords}
           />
@@ -171,38 +178,152 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
           </details>
         </div>
 
-        {videos.length > 0 && (
-          <aside id="videos" className="mt-12 scroll-mt-32 lg:sticky lg:top-28 lg:mt-0">
-            <div className="card p-4">
-              <h2 className="text-base font-bold tracking-tight">Vídeos analisados</h2>
-              <p className="mt-1 text-xs text-muted">Fonte dos comentários no YouTube.</p>
-              <div className="mt-4 space-y-3">
-                {videos.map((v) => (
-                  <a
-                    key={v.id}
-                    href={`https://www.youtube.com/watch?v=${v.id}`}
-                    target="_blank"
-                    rel="noopener"
-                    className="group flex items-start gap-3 rounded-lg border border-line/70 bg-surface2/50 p-2.5 transition hover:border-brand/60 hover:bg-surface2"
-                  >
-                    {v.thumb && (
-                      <img
-                        src={v.thumb}
-                        alt=""
-                        loading="lazy"
-                        className="aspect-video w-24 shrink-0 rounded object-cover"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="line-clamp-2 text-xs font-medium leading-snug group-hover:text-brand">
-                        {v.title}
-                      </p>
-                      <p className="mt-1 truncate text-[11px] text-muted">{v.channel}</p>
+        {hasSidebar && (
+          <aside className="mt-12 lg:sticky lg:top-28 lg:mt-0">
+            {videos.length > 0 && (
+              <section id="videos" className="card scroll-mt-32 p-4">
+                <h2 className="text-base font-bold tracking-tight">Vídeos analisados</h2>
+                <p className="mt-1 text-xs text-muted">Fonte dos comentários no YouTube.</p>
+                <div className="mt-4 space-y-3">
+                  {videos.map((v) => (
+                    <a
+                      key={v.id}
+                      href={`https://www.youtube.com/watch?v=${v.id}`}
+                      target="_blank"
+                      rel="noopener"
+                      className="group flex items-start gap-3 rounded-lg border border-line/70 bg-surface2/50 p-2.5 transition hover:border-brand/60 hover:bg-surface2"
+                    >
+                      {v.thumb && (
+                        <img
+                          src={v.thumb}
+                          alt=""
+                          loading="lazy"
+                          className="aspect-video w-24 shrink-0 rounded object-cover"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="line-clamp-2 text-xs font-medium leading-snug group-hover:text-brand">
+                          {v.title}
+                        </p>
+                        <p className="mt-1 truncate text-[11px] text-muted">{v.channel}</p>
+                      </div>
+                    </a>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {raBrand && (
+              <section
+                id="reclame-aqui"
+                className={`card scroll-mt-32 p-4 ${videos.length > 0 ? "mt-6" : ""}`}
+              >
+                {raBrand.found ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-base font-bold tracking-tight text-ink">
+                        Reclame Aqui
+                      </h2>
+                      <span className="rounded-full border border-line bg-surface2 px-2.5 py-0.5 text-[10px] font-medium text-muted">
+                        Fonte externa
+                      </span>
                     </div>
-                  </a>
-                ))}
-              </div>
-            </div>
+
+                    <div className="mt-3.5 rounded-xl border border-line bg-surface2/60 p-3.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-[10px] font-medium uppercase tracking-wider text-muted">
+                            Fabricante
+                          </p>
+                          <p className="mt-0.5 text-sm font-bold text-ink">
+                            {raBrand.brandName}
+                          </p>
+                        </div>
+
+                        {(raBrand.reputationLabel || raBrand.score) && (
+                          <div className="text-right">
+                            <p className="text-[10px] text-muted">Nota/selo no Reclame Aqui</p>
+                            <span
+                              className={`mt-0.5 inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                                /ra1000|[óo]timo/i.test(raBrand.reputationLabel)
+                                  ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-300"
+                                  : /bom|regular/i.test(raBrand.reputationLabel)
+                                  ? "border-amber-500/30 bg-amber-500/15 text-amber-300"
+                                  : "border-rose-500/30 bg-rose-500/15 text-rose-300"
+                              }`}
+                            >
+                              {[raBrand.reputationLabel, raBrand.score]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {raBrand.afterSalesSummary && (
+                        <div className="mt-3 border-t border-line/70 pt-3">
+                          <p className="text-[10px] font-medium uppercase tracking-wider text-muted">
+                            Relatos de pós-venda no Reclame Aqui
+                          </p>
+                          <p className="mt-1.5 border-l-2 border-brand/60 pl-2.5 text-xs leading-relaxed text-ink/85">
+                            {raBrand.afterSalesSummary}
+                          </p>
+                        </div>
+                      )}
+
+                      <div className="mt-3.5 flex flex-col gap-2 border-t border-line/70 pt-3">
+                        <a
+                          href={raBrand.profileUrl}
+                          target="_blank"
+                          rel="noopener nofollow"
+                          className="flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink transition hover:border-brand/70 hover:text-brand"
+                        >
+                          <span>Ver reputação no Reclame Aqui</span>
+                          <span aria-hidden>↗</span>
+                        </a>
+                        <a
+                          href={raBrand.searchUrl}
+                          target="_blank"
+                          rel="noopener nofollow"
+                          className="inline-flex items-center justify-between px-1 text-[11px] text-muted transition hover:text-ink hover:underline"
+                        >
+                          <span>Buscar este modelo no Reclame Aqui</span>
+                          <span aria-hidden>↗</span>
+                        </a>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-base font-bold tracking-tight text-ink">
+                        Reclame Aqui
+                      </h2>
+                      <span className="rounded-full border border-line bg-surface2 px-2.5 py-0.5 text-[10px] font-medium text-muted">
+                        Sem perfil oficial
+                      </span>
+                    </div>
+
+                    <div className="mt-3 rounded-xl border border-line bg-surface2/60 p-3.5">
+                      <p className="text-xs leading-relaxed text-muted">
+                        Fabricante sem perfil oficial no Reclame Aqui. A garantia e o pós-venda dependem diretamente da{" "}
+                        <strong className="font-semibold text-ink">loja vendedora</strong>.
+                      </p>
+
+                      <a
+                        href={raBrand.searchUrl}
+                        target="_blank"
+                        rel="noopener nofollow"
+                        className="mt-3 flex items-center justify-between rounded-lg border border-line bg-surface px-3 py-2 text-xs font-semibold text-ink transition hover:border-brand/70 hover:text-brand"
+                      >
+                        <span>Buscar ocorrências no Reclame Aqui</span>
+                        <span aria-hidden>↗</span>
+                      </a>
+                    </div>
+                  </>
+                )}
+              </section>
+            )}
           </aside>
         )}
       </div>

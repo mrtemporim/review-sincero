@@ -1,6 +1,7 @@
 import { db } from "./db";
 import { searchVideos, fetchComments, prefilter, deepLink } from "./youtube";
 import { summarize, translateCommentsToPt } from "./gemini";
+import { getReclameAquiBrandReport } from "./reclameAqui";
 import { ensureProductImage } from "./productImage";
 
 const TTL_DAYS = 7;
@@ -11,6 +12,7 @@ const QUOTE_LIMIT_PER_ITEM = 12;
 const MIN_QUOTES_PER_ITEM = 2;
 const MAX_EXTRA_TRANSLATIONS = 16;
 const MIN_VIDEOS_SHOWN = 3;
+const RECLAME_AQUI_TIMEOUT_MS = 9000;
 
 function fullText(t: string) {
   const s = t.trim().replace(/\s+/g, " ");
@@ -77,11 +79,15 @@ export async function runAnalysis(productId: string, name: string) {
     text: c.text.replace(/\s+/g, " ").slice(0, PROMPT_COMMENT_MAX_CHARS),
   }));
 
-  // Roda a sumarização e a busca da imagem do produto em paralelo
-  const videoThumbs = videos.map((v: { thumb?: string }) => v.thumb ?? "");
-  const [sum] = await Promise.all([
+  const reclamePromise = Promise.race([
+    getReclameAquiBrandReport(name).catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), RECLAME_AQUI_TIMEOUT_MS)),
+  ]);
+
+  const [sum, , reclameAquiBrand] = await Promise.all([
     summarize(name, promptComments),
-    ensureProductImage(productId, name, videoThumbs).catch(() => null),
+    ensureProductImage(productId, name).catch(() => null),
+    reclamePromise,
   ]);
 
   const byId = new Map(idx.map(c => [c.cid, c]));
@@ -158,6 +164,7 @@ export async function runAnalysis(productId: string, name: string) {
     alertas_cronicos,
     elogios,
     controversias,
+    reclame_aqui_brand: reclameAquiBrand,
     limitacoes: sum.limitacoes,
     quotes,
     quote_keywords: sum.quote_keywords ?? {},
@@ -198,7 +205,6 @@ export async function processJob(jobId: string) {
     const errMsg = String(e?.message ?? e);
     console.error("ERRO PIPELINE:", e);
 
-    // Devolve a cota do dia já que a análise não foi concluída
     await d.rpc("refund_search_quota");
 
     await d

@@ -37,9 +37,6 @@ export async function POST(req: Request) {
     if (c.status === "invalid")
       return bad("invalid", `Isso não parece ser um produto. Digite a marca e o modelo. ${EX}`);
 
-    if (c.status === "missing_brand")
-      return bad("missing_brand", `Favor digitar também o nome da marca. ${EX}`);
-
     if (c.status === "missing_model") {
       let sug: { slug: string; name: string }[] = [];
       if (c.sub !== "outros") {
@@ -54,11 +51,24 @@ export async function POST(req: Request) {
       return bad("missing_model", `Favor digitar também o modelo do produto. ${EX}`, 422, { suggestions: sug });
     }
 
+    // Se vier missing_brand: só bloqueia se for um código solto de 1 palavra (ex.: "55P7K").
+    // Se tiver >= 2 palavras (ex.: "V9 Max Bike"), segue como produto sem marca única definida.
+    const isUnbrandedProduct = c.status === "missing_brand";
+    if (isUnbrandedProduct) {
+      const words = text.split(/\s+/).filter(Boolean);
+      if (words.length < 2) {
+        return bad("missing_brand", `Favor digitar também o nome da marca. ${EX}`);
+      }
+    }
+
     const ip = (req.headers.get("x-forwarded-for") ?? "local").split(",")[0].trim();
     const ipHash = createHash("sha256").update(ip + (process.env.CRON_SECRET ?? "")).digest("hex").slice(0, 32);
     const since = new Date(Date.now() - 864e5).toISOString();
 
-    const ident = `${c.brand} ${c.model}`;
+    const brandValue = isUnbrandedProduct ? "" : (c.brand ?? "").trim();
+    const modelValue = (c.model || text).trim();
+    const ident = [brandValue, modelValue].filter(Boolean).join(" ") || text;
+
     const { key: ckey, slug } = normalize(ident);
     if (!ckey) return bad("invalid", `Digite a marca e o modelo de um produto. ${EX}`);
 
@@ -73,14 +83,18 @@ export async function POST(req: Request) {
 
     let p = existingProd;
     if (!p) {
+      const displayName = (
+        isUnbrandedProduct ? (c.canonical_name || text) : (c.canonical_name || ident)
+      ).slice(0, 100);
+
       const ins = await d
         .from("products")
         .insert({
           slug,
-          name: (c.canonical_name || ident).slice(0, 100),
+          name: displayName,
           query_key: ckey,
-          brand: c.brand,
-          model: c.model,
+          brand: brandValue || "Sem marca",
+          model: modelValue,
           category_group: c.group,
           category_sub: c.sub,
         })

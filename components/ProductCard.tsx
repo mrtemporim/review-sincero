@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { TAXONOMY } from "@/lib/categories";
+import ProductPlaceholder from "@/components/ProductPlaceholder";
 
 export default function ProductCard({
   p,
@@ -18,35 +19,36 @@ export default function ProductCard({
   return (
     <Link
       href={`/analise/${p.slug}`}
-      className="group flex items-center gap-4 rounded-xl border border-line bg-surface p-3.5 transition hover:border-brand/60 hover:bg-surface2/70"
+      className="group flex items-center gap-4 rounded-xl border border-line bg-surface p-3 transition hover:border-brand/60 hover:bg-surface2"
     >
       {p.image_url ? (
         <img
           src={p.image_url}
-          alt={p.name}
+          alt=""
           loading="lazy"
-          className="h-14 w-14 shrink-0 rounded-lg border border-line bg-white object-contain p-1.5"
+          className="h-14 w-14 shrink-0 rounded-lg bg-white object-contain p-1"
         />
       ) : (
-        <span className="grid h-14 w-14 shrink-0 place-items-center rounded-lg border border-line bg-surface2 text-lg font-bold text-ink">
-          {p.name?.[0] ?? "?"}
-        </span>
+        <ProductPlaceholder
+          group={p.category_group}
+          sub={p.category_sub}
+          className="grid h-14 w-14 shrink-0 place-items-center rounded-lg border border-line bg-surface2 text-muted"
+          iconClassName="h-6 w-6"
+        />
       )}
 
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-semibold tracking-tight text-ink transition group-hover:text-brand">
-          {p.name}
-        </span>
+        <span className="block truncate font-medium">{p.name}</span>
         {sub && (
-          <span className="mt-0.5 block truncate text-xs text-muted">
+          <span className="text-xs text-muted">
             {g!.name} · {sub}
           </span>
         )}
       </span>
 
       <span
-        className="text-sm text-muted transition group-hover:translate-x-0.5 group-hover:text-brand"
-        aria-hidden="true"
+        className="text-muted transition group-hover:translate-x-0.5 group-hover:text-brand"
+        aria-hidden
       >
         →
       </span>
