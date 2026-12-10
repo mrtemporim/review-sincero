@@ -2,91 +2,120 @@ import { db } from "./db";
 
 const BUCKET = "product-images";
 
-const BROWSER_HEADERS = {
-  "User-Agent":
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-  "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
+const HEADERS = {
+  "User-Agent": "ReviewSinceroBot/1.0 (contact@example.com)",
+  Accept: "application/json,image/*,*/*;q=0.8",
 };
 
-async function getVqdToken(query: string): Promise<string | null> {
-  const url = `https://duckduckgo.com/?q=${encodeURIComponent(query)}&ia=images&iax=images`;
-  const res = await fetch(url, { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(4500) });
-  if (!res.ok) {
-    console.warn("PRODUCT IMAGE DDG PAGE ERRO:", res.status);
+async function findWikimediaImage(productName: string): Promise<string | null> {
+  try {
+    const params = new URLSearchParams({
+      action: "query",
+      format: "json",
+      origin: "*",
+      generator: "search",
+      gsrnamespace: "6",
+      gsrsearch: `${productName} filetype:bitmap`,
+      gsrlimit: "6",
+      prop: "imageinfo",
+      iiprop: "url|mime|size",
+    });
+
+    const res = await fetch(`https://commons.wikimedia.org/w/api.php?${params.toString()}`, {
+      headers: HEADERS,
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+
+    const data = await res.json();
+    const pages = Object.values((data?.query?.pages ?? {}) as Record<string, any>);
+
+    for (const page of pages) {
+      const info = page?.imageinfo?.[0];
+      const url: string | undefined = info?.url;
+      const mime: string = String(info?.mime ?? "").toLowerCase();
+      const size: number = Number(info?.size ?? 0);
+
+      if (
+        url &&
+        /^https?:\/\//i.test(url) &&
+        mime.startsWith("image/") &&
+        !mime.includes("svg") &&
+        size >= 4000
+      ) {
+        return url;
+      }
+    }
+
+    return null;
+  } catch {
     return null;
   }
-
-  const html = await res.text();
-  const match =
-    html.match(/vqd=["']?([^"'&]+)["']?/i) ??
-    html.match(/vqd=([a-zA-Z0-9_-]+)/);
-
-  return match?.[1] ?? null;
 }
 
-async function findImageCandidates(query: string): Promise<string[]> {
-  const vqd = await getVqdToken(query);
-  if (!vqd) {
-    console.warn("PRODUCT IMAGE: nao foi possivel obter token vqd para", query);
+async function findGoogleCseCandidates(productName: string): Promise<string[]> {
+  const key = process.env.GOOGLE_CSE_KEY?.trim();
+  const cx = process.env.GOOGLE_CSE_CX?.trim();
+  if (!key || !cx) return [];
+
+  try {
+    const query = `"${productName}" produto -review -unboxing -usado -capinha -pelicula`;
+    const params = new URLSearchParams({
+      key,
+      cx,
+      q: query,
+      searchType: "image",
+      imgType: "photo",
+      num: "6",
+      safe: "active",
+      gl: "br",
+      hl: "pt",
+    });
+
+    const res = await fetch(`https://www.googleapis.com/customsearch/v1?${params.toString()}`, {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return [];
+
+    const data = await res.json();
+    const items: { link?: string; image?: { thumbnailLink?: string } }[] = data.items ?? [];
+    const urls: string[] = [];
+
+    for (const item of items) {
+      if (item.link && /^https?:\/\//i.test(item.link)) urls.push(item.link);
+      if (item.image?.thumbnailLink && /^https?:\/\//i.test(item.image.thumbnailLink)) {
+        urls.push(item.image.thumbnailLink);
+      }
+    }
+
+    return Array.from(new Set(urls));
+  } catch {
     return [];
   }
-
-  const params = new URLSearchParams({
-    l: "br-pt",
-    o: "json",
-    q: query,
-    vqd,
-    f: ",,,",
-    p: "1",
-  });
-
-  const res = await fetch(`https://duckduckgo.com/i.js?${params.toString()}`, {
-    headers: {
-      ...BROWSER_HEADERS,
-      Referer: "https://duckduckgo.com/",
-      Accept: "application/json, text/javascript, */*; q=0.01",
-    },
-    signal: AbortSignal.timeout(4500),
-  });
-
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    console.warn("PRODUCT IMAGE DDG JSON ERRO:", res.status, errText.slice(0, 200));
-    return [];
-  }
-
-  const data = await res.json();
-  const results: { image?: string; thumbnail?: string }[] = data.results ?? [];
-
-  const urls: string[] = [];
-  for (const r of results) {
-    if (r.image && /^https?:\/\//i.test(r.image)) urls.push(r.image);
-    if (r.thumbnail && /^https?:\/\//i.test(r.thumbnail)) urls.push(r.thumbnail);
-    if (urls.length >= 10) break;
-  }
-
-  return Array.from(new Set(urls));
 }
 
 export async function ensureProductImage(productId: string, productName: string): Promise<string | null> {
   try {
-    const query = `${productName} produto`;
-    const candidates = await findImageCandidates(query);
-    if (!candidates.length) {
-      console.warn("PRODUCT IMAGE: nenhuma imagem encontrada para", productName);
-      return null;
-    }
-
     const supabase = db();
+
+    const { data: existing } = await supabase
+      .from("products")
+      .select("image_url")
+      .eq("id", productId)
+      .maybeSingle();
+
+    if (existing?.image_url) return existing.image_url;
+
+    const wikiUrl = await findWikimediaImage(productName);
+    const cseUrls = await findGoogleCseCandidates(productName);
+    const candidates = Array.from(new Set([wikiUrl, ...cseUrls].filter((u): u is string => Boolean(u))));
+
+    if (!candidates.length) return null;
 
     for (const sourceUrl of candidates) {
       try {
         const imgRes = await fetch(sourceUrl, {
-          headers: {
-            "User-Agent": BROWSER_HEADERS["User-Agent"],
-            Accept: "image/*,*/*;q=0.8",
-          },
+          headers: HEADERS,
           signal: AbortSignal.timeout(4500),
         });
         if (!imgRes.ok) continue;
@@ -101,7 +130,7 @@ export async function ensureProductImage(productId: string, productName: string)
             : "jpg";
 
         const buffer = Buffer.from(await imgRes.arrayBuffer());
-        if (buffer.byteLength < 1024 || buffer.byteLength > 5 * 1024 * 1024) continue;
+        if (buffer.byteLength < 2048 || buffer.byteLength > 5 * 1024 * 1024) continue;
 
         const filePath = `${productId}.${ext}`;
         const { error: uploadError } = await supabase.storage
@@ -111,10 +140,7 @@ export async function ensureProductImage(productId: string, productName: string)
             upsert: true,
           });
 
-        if (uploadError) {
-          console.warn("PRODUCT IMAGE UPLOAD ERRO:", uploadError.message);
-          return null;
-        }
+        if (uploadError) return null;
 
         const { data: publicUrlData } = supabase.storage
           .from(BUCKET)
@@ -128,10 +154,7 @@ export async function ensureProductImage(productId: string, productName: string)
           .update({ image_url: publicUrl })
           .eq("id", productId);
 
-        if (dbError) {
-          console.warn("PRODUCT IMAGE DB ERRO:", dbError.message);
-          return null;
-        }
+        if (dbError) return null;
 
         return publicUrl;
       } catch {
@@ -139,10 +162,8 @@ export async function ensureProductImage(productId: string, productName: string)
       }
     }
 
-    console.warn("PRODUCT IMAGE: nenhum candidato baixavel para", productName);
     return null;
-  } catch (err) {
-    console.warn("PRODUCT IMAGE EXCEPTION:", err);
+  } catch {
     return null;
   }
 }
