@@ -4,7 +4,7 @@ import { z } from "zod";
 const Item = z.object({
   titulo: z.string(),
   descricao: z.string(),
-  quote_ids: z.array(z.string()).min(1),
+  quote_ids: z.array(z.string()).min(2),
   keywords: z.array(z.string()).max(4).default([]),
 });
 
@@ -45,7 +45,7 @@ const PROMPT = `Voce analisa comentarios de YouTube em reviews de um produto. Ca
 4. Para cada item, preencha "keywords" com 1 a 3 palavras-chave curtas (1 ou 2 palavras cada, ex.: "bateria", "aquecimento", "camera", "tela", "docura", "calor", "fixacao", "projecao") extraidas diretamente do que os comentarios desse item mencionam.
 5. No nivel raiz do JSON, em "quote_keywords", associe CADA cid citado em quote_ids a APENAS UMA palavra-chave principal (ex.: {"c1": ["Calor"], "c2": ["Docura"]}), NUNCA colocando o mesmo cid em duas palavras-chave diferentes.
 6. Ao escrever textos dentro do JSON, use aspas simples ('...') se precisar citar algo dentro de uma frase, nunca aspas duplas (") sem escapar.
-Regras: use SOMENTE os comentarios fornecidos; nao invente; NAO use numeros, contagens ou percentuais; cada item precisa de quote_ids com ids existentes; escreva em portugues do Brasil, tom neutro, sem afirmar nada como fato do site ("relatos indicam...").
+Regras: use SOMENTE os comentarios fornecidos; nao invente; NAO use numeros, contagens ou percentuais; CADA item (em alertas_cronicos, elogios e controversias) SO pode ser criado se houver PELO MENOS 2 comentarios distintos ("quote_ids" com 2 ou mais ids existentes) falando sobre aquele ponto — nunca crie item com apenas 1 comentario; escreva em portugues do Brasil, tom neutro, sem afirmar nada como fato do site ("relatos indicam...").
 Se houver poucos relatos, explique em "limitacoes".
 Responda APENAS JSON com estas 5 chaves na raiz: {"alertas_cronicos":[{"titulo":"","descricao":"","quote_ids":[],"keywords":[]}],"elogios":[],"controversias":[],"limitacoes":"","quote_keywords":{}}`;
 

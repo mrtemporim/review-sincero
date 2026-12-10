@@ -1,12 +1,40 @@
-@tailwind base;@tailwind components;@tailwind utilities;
-:root{color-scheme:dark}
-html{scroll-behavior:smooth}
-body{background:#0A0C10}
-::selection{background:#6C8CFF;color:#0A0C10}
-:focus-visible{outline:2px solid #6C8CFF;outline-offset:2px}
-@layer components{
-  .card{@apply rounded-xl border border-line bg-surface}
-  .field{@apply w-full rounded-lg border border-line bg-surface2 px-3 py-2.5 text-base text-ink placeholder:text-muted/70 focus:border-brand}
-  .btn{@apply inline-flex items-center justify-center rounded-lg bg-brand px-5 py-3 font-semibold text-bg transition hover:brightness-110 disabled:opacity-60}
-  .btn-ghost{@apply inline-flex items-center justify-center rounded-lg border border-line bg-surface px-4 py-3 text-sm font-semibold text-ink transition hover:border-brand hover:text-brand}
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: #0D0E11;
+}
+
+::selection {
+  background: #D4A853;
+  color: #0D0E11;
+}
+
+:focus-visible {
+  outline: 2px solid #D4A853;
+  outline-offset: 2px;
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-line bg-surface;
+  }
+  .field {
+    @apply w-full rounded-lg border border-line bg-surface2 px-3 py-2.5 text-base text-ink placeholder:text-muted/70 focus:border-brand;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center rounded-lg bg-ink px-5 py-3 font-semibold text-bg transition hover:bg-brand hover:text-bg disabled:opacity-60;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center rounded-lg border border-line bg-surface px-4 py-3 text-sm font-semibold text-ink transition hover:border-brand/70 hover:text-brand;
+  }
 }

@@ -8,6 +8,7 @@ const MAX_CHARS = 2000;
 const PROMPT_COMMENT_MAX_CHARS = 1200;
 const MAX_COMMENTS = 80;
 const QUOTE_LIMIT_PER_ITEM = 12;
+const MIN_QUOTES_PER_ITEM = 2;
 const MAX_EXTRA_TRANSLATIONS = 16;
 const MIN_VIDEOS_SHOWN = 3;
 
@@ -68,7 +69,7 @@ export async function runAnalysis(productId: string, name: string) {
   const all = (await Promise.all(videos.map((v: { id: string }) => fetchComments(v.id)))).flat();
   const filtered = prefilter(all);
   const kept = interleaveByVideo(filtered, MAX_COMMENTS);
-  if (kept.length < 5) throw new Error("poucos comentarios")
+  if (kept.length < 5) throw new Error("poucos comentarios");
 
   const idx = kept.map((c, i) => ({ ...c, cid: "c" + (i + 1) }));
   const promptComments = idx.map(c => ({
@@ -76,7 +77,7 @@ export async function runAnalysis(productId: string, name: string) {
     text: c.text.replace(/\s+/g, " ").slice(0, PROMPT_COMMENT_MAX_CHARS),
   }));
 
-// Roda a sumarização e a busca da imagem do produto em paralelo
+  // Roda a sumarização e a busca da imagem do produto em paralelo
   const videoThumbs = videos.map((v: { thumb?: string }) => v.thumb ?? "");
   const [sum] = await Promise.all([
     summarize(name, promptComments),
@@ -87,7 +88,9 @@ export async function runAnalysis(productId: string, name: string) {
   const allCitedIds = new Set<string>();
   for (const list of [sum.alertas_cronicos, sum.elogios, sum.controversias]) {
     for (const it of list) {
-      for (const q of it.quote_ids.filter(id => byId.has(id)).slice(0, QUOTE_LIMIT_PER_ITEM)) {
+      const validIds = Array.from(new Set(it.quote_ids.filter(id => byId.has(id)))).slice(0, QUOTE_LIMIT_PER_ITEM);
+      if (validIds.length < MIN_QUOTES_PER_ITEM) continue;
+      for (const q of validIds) {
         allCitedIds.add(q);
       }
     }
@@ -116,7 +119,8 @@ export async function runAnalysis(productId: string, name: string) {
   const clean = (items: typeof sum.elogios) =>
     items
       .map(it => {
-        const ids = it.quote_ids.filter(q => byId.has(q)).slice(0, QUOTE_LIMIT_PER_ITEM);
+        const ids = Array.from(new Set(it.quote_ids.filter(q => byId.has(q)))).slice(0, QUOTE_LIMIT_PER_ITEM);
+        if (ids.length < MIN_QUOTES_PER_ITEM) return null;
         ids.forEach(q => {
           const c = byId.get(q)!;
           citedVideoIds.add(c.videoId);
@@ -130,7 +134,7 @@ export async function runAnalysis(productId: string, name: string) {
         });
         return { ...it, quote_ids: ids };
       })
-      .filter(it => it.quote_ids.length > 0);
+      .filter((it): it is NonNullable<typeof it> => it !== null);
 
   const alertas_cronicos = clean(sum.alertas_cronicos);
   const elogios = clean(sum.elogios);
@@ -161,9 +165,6 @@ export async function runAnalysis(productId: string, name: string) {
   };
 
   const expires = new Date(Date.now() + TTL_DAYS * 864e5).toISOString();
-  if (alertas_cronicos.length === 0 && elogios.length === 0 && controversias.length === 0) {
-  throw new Error("analise vazia sem citacoes");
-}
   await db()
     .from("analyses")
     .upsert(

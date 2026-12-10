@@ -13,22 +13,19 @@ export type QuotesMap = Record<string, { excerpt: string; link: string; translat
 
 const TONE = {
   red: {
-    label: "Alertas dos compradores",
-    pill: "bg-danger/15 text-danger",
-    bar: "border-l-danger",
-    cardHover: "hover:border-danger/60",
+    dot: "bg-danger",
+    num: "text-danger",
+    cardHover: "hover:border-danger/50",
   },
   green: {
-    label: "Confirmado por quem comprou",
-    pill: "bg-success/15 text-success",
-    bar: "border-l-success",
-    cardHover: "hover:border-success/60",
+    dot: "bg-success",
+    num: "text-success",
+    cardHover: "hover:border-success/50",
   },
   amber: {
-    label: "Relatos divergentes",
-    pill: "bg-warn/15 text-warn",
-    bar: "border-l-warn",
-    cardHover: "hover:border-warn/60",
+    dot: "bg-warn",
+    num: "text-warn",
+    cardHover: "hover:border-warn/50",
   },
 } as const;
 
@@ -38,22 +35,22 @@ function QuoteCard({
   quote: { excerpt: string; link: string; translated?: boolean };
 }) {
   return (
-    <blockquote className="rounded-lg border border-line/60 bg-surface2 p-4">
-      <p className="whitespace-pre-line text-[15px] leading-relaxed">“{quote.excerpt}”</p>
-      <footer className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+    <blockquote className="rounded-lg border border-line bg-surface2/80 p-4">
+      <p className="whitespace-pre-line text-[15px] leading-relaxed text-ink/95">“{quote.excerpt}”</p>
+      <footer className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2.5 text-xs text-muted">
         <span>
           {quote.translated
-            ? "Comentário de usuário do YouTube · Traduzido automaticamente"
-            : "Comentário de usuário do YouTube"}
+            ? "Relato no YouTube · Traduzido automaticamente"
+            : "Relato no YouTube"}
         </span>
         <a
           href={quote.link}
           target="_blank"
           rel="noopener nofollow"
           onClick={(e) => e.stopPropagation()}
-          className="rounded-md border border-line px-2.5 py-1 font-semibold text-brand transition hover:border-brand"
+          className="font-semibold text-brand transition hover:underline"
         >
-          Conferir no YouTube ↗
+          Ver comentário original ↗
         </a>
       </footer>
     </blockquote>
@@ -97,21 +94,20 @@ export default function TopicSection({
 
   return (
     <section id={id} className="mt-12 scroll-mt-32">
-      <span className={`inline-block rounded-full px-3 py-1 text-xs font-semibold ${t.pill}`}>
-        {t.label}
-      </span>
-      <h2 className="mt-3 text-2xl font-bold tracking-tight">{title}</h2>
+      <div className="flex items-center gap-2.5">
+        <span className={`h-2 w-2 rounded-full ${t.dot}`} aria-hidden="true" />
+        <h2 className="text-xl font-bold tracking-tight sm:text-2xl">{title}</h2>
+      </div>
       <p className="mt-1 text-sm text-muted">
         {subtitle}{" "}
-        <span className="font-medium text-ink/80">
-          Clique em um card para abrir os relatos reais.
-        </span>
+        <span className="text-ink/80">Selecione um ponto para ler os relatos reais.</span>
       </p>
 
       <div className="mt-5 space-y-4">
         {enrichedItems.map((it) => {
           const isOpen = Boolean(openCards[it.idx]);
           const hasQuotes = it.validQuotes.length > 0;
+          const indexLabel = String(it.idx + 1).padStart(2, "0");
 
           return (
             <article
@@ -126,26 +122,33 @@ export default function TopicSection({
                   toggleCard(it.idx);
                 }
               }}
-              className={`group card overflow-hidden border-l-4 transition ${t.bar} ${
+              className={`group card overflow-hidden transition ${
                 hasQuotes ? `cursor-pointer ${t.cardHover}` : ""
               }`}
             >
               <div className="p-5">
-                <h3 className="text-lg font-semibold">{it.titulo}</h3>
-                <p className="mt-1.5 text-muted">{it.descricao}</p>
+                <div className="flex items-baseline gap-2.5">
+                  <span className={`font-mono text-xs font-bold tracking-wider ${t.num}`}>
+                    {indexLabel}
+                  </span>
+                  <h3 className="text-base font-semibold leading-snug sm:text-lg">{it.titulo}</h3>
+                </div>
+                <p className="mt-2 text-sm leading-relaxed text-muted sm:text-[15px]">
+                  {it.descricao}
+                </p>
               </div>
 
               {hasQuotes && (
                 <div
-                  className={`flex items-center justify-between border-t px-5 py-3 text-xs font-semibold text-brand transition ${
+                  className={`flex items-center justify-between border-t border-line px-5 py-3 text-xs font-medium transition ${
                     isOpen
-                      ? "border-brand/40 bg-brand/20"
-                      : "border-brand/25 bg-brand/10 group-hover:border-brand/45 group-hover:bg-brand/15"
+                      ? "bg-surface2 text-ink"
+                      : "bg-surface2/40 text-muted group-hover:bg-surface2/80 group-hover:text-ink"
                   }`}
                 >
                   <span className="flex items-center gap-2">
                     <svg
-                      className="h-4 w-4 shrink-0 text-brand"
+                      className="h-3.5 w-3.5 shrink-0 text-brand"
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
@@ -158,18 +161,18 @@ export default function TopicSection({
                     </svg>
                     <span>
                       {isOpen
-                        ? "Ocultar comentários dos compradores"
-                        : "Clique para ler os comentários dos compradores"}
+                        ? "Ocultar relatos dos compradores"
+                        : "Ler relatos dos compradores"}
                     </span>
                   </span>
-                  <span className="text-sm leading-none">{isOpen ? "▴" : "▾"}</span>
+                  <span className="text-xs leading-none text-muted">{isOpen ? "▴" : "▾"}</span>
                 </div>
               )}
 
               {isOpen && hasQuotes && (
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="cursor-default space-y-3 border-t border-line bg-bg/40 p-5"
+                  className="cursor-default space-y-3 border-t border-line bg-bg/60 p-5"
                 >
                   {it.validQuotes.map((q) => (
                     <QuoteCard key={q} quote={quotes[q]} />
