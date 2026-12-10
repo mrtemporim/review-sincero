@@ -8,17 +8,6 @@ const Item = z.object({
   keywords: z.array(z.string()).max(4).default([]),
 });
 
-const TranslationsSchema = z.preprocess((val) => {
-  if (!val || typeof val !== "object" || Array.isArray(val)) return {};
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
-    if (typeof v === "string" && v.trim()) {
-      out[k] = v;
-    }
-  }
-  return out;
-}, z.record(z.string(), z.string())).default({});
-
 const QuoteKeywordsSchema = z.preprocess((val) => {
   if (!val || typeof val !== "object" || Array.isArray(val)) return {};
   const out: Record<string, string[]> = {};
@@ -35,50 +24,30 @@ const QuoteKeywordsSchema = z.preprocess((val) => {
 
 export const Summary = z.preprocess((raw) => {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  const obj = { ...(raw as Record<string, unknown>) };
-
-  // Se o modelo aninhar quote_keywords dentro de translations, resgata para a raiz
-  if (
-    obj.translations &&
-    typeof obj.translations === "object" &&
-    !Array.isArray(obj.translations)
-  ) {
-    const tr = { ...(obj.translations as Record<string, unknown>) };
-    if (tr.quote_keywords && typeof tr.quote_keywords === "object") {
-      if (!obj.quote_keywords || typeof obj.quote_keywords !== "object") {
-        obj.quote_keywords = tr.quote_keywords;
-      }
-      delete tr.quote_keywords;
-      obj.translations = tr;
-    }
-  }
-
-  return obj;
+  return { ...(raw as Record<string, unknown>) };
 }, z.object({
   alertas_cronicos: z.array(Item).default([]),
   elogios: z.array(Item).default([]),
   controversias: z.array(Item).default([]),
   limitacoes: z.preprocess((v) => (v == null ? "" : String(v)), z.string()).default(""),
-  translations: TranslationsSchema,
   quote_keywords: QuoteKeywordsSchema,
 }));
 
-export type SummaryT = z.infer<typeof Summary>;
+export type SummaryT = z.infer<typeof Summary> & { translations?: Record<string, string> };
 
 const PROMPT = `Voce analisa comentarios de YouTube em reviews de um produto. Cada comentario tem um id (c1, c2...).
 1. Ignore perguntas, elogios ao video/youtuber, spam, hype e comentarios que nao sejam relato de quem comprou/usou.
 2. Considere apenas relatos de posse e uso real.
 3. Agrupe em:
-   - alertas_cronicos: problemas, defeitos, pontos fracos, limitacoes, arrependimentos ou decepcoes citados por quem comprou/usou. Extraia o maximo de problemas distintos e comentarios reais que existirem nos relatos, sem resumir tudo em apenas 1 ou 2 pontos se houver mais criticas.
-   - elogios: pontos positivos confirmados na pratica.
-   - controversias: opinioes divididas ou contraditorias entre usuarios.
+  - alertas_cronicos: problemas, defeitos, pontos fracos, limitacoes, arrependimentos ou decepcoes citados por quem comprou/usou. Extraia o maximo de problemas distintos e comentarios reais que existirem nos relatos, sem resumir tudo em apenas 1 ou 2 pontos se houver mais criticas.
+  - elogios: pontos positivos confirmados na pratica.
+  - controversias: opinioes divididas ou contraditorias entre usuarios.
 4. Para cada item, preencha "keywords" com 1 a 3 palavras-chave curtas (1 ou 2 palavras cada, ex.: "bateria", "aquecimento", "camera", "tela", "docura", "calor", "fixacao", "projecao") extraidas diretamente do que os comentarios desse item mencionam.
 5. No nivel raiz do JSON, em "quote_keywords", associe CADA cid citado em quote_ids a APENAS UMA palavra-chave principal (ex.: {"c1": ["Calor"], "c2": ["Docura"]}), NUNCA colocando o mesmo cid em duas palavras-chave diferentes.
-6. No nivel raiz do JSON, em "translations", inclua a traducao fiel e natural para portugues do Brasil de TODO cid citado em quote_ids cujo texto original NAO esteja em portugues (ex.: {"c3": "texto traduzido..."}).
-7. Ao escrever textos dentro do JSON, use aspas simples ('...') se precisar citar algo dentro de uma frase, nunca aspas duplas (") sem escapar.
+6. Ao escrever textos dentro do JSON, use aspas simples ('...') se precisar citar algo dentro de uma frase, nunca aspas duplas (") sem escapar.
 Regras: use SOMENTE os comentarios fornecidos; nao invente; NAO use numeros, contagens ou percentuais; cada item precisa de quote_ids com ids existentes; escreva em portugues do Brasil, tom neutro, sem afirmar nada como fato do site ("relatos indicam...").
 Se houver poucos relatos, explique em "limitacoes".
-Responda APENAS JSON com estas 6 chaves na raiz: {"alertas_cronicos":[{"titulo":"","descricao":"","quote_ids":[],"keywords":[]}],"elogios":[],"controversias":[],"limitacoes":"","translations":{},"quote_keywords":{}}`;
+Responda APENAS JSON com estas 5 chaves na raiz: {"alertas_cronicos":[{"titulo":"","descricao":"","quote_ids":[],"keywords":[]}],"elogios":[],"controversias":[],"limitacoes":"","quote_keywords":{}}`;
 
 function sanitizeJsonCandidate(raw: string): string {
   let s = raw
@@ -101,7 +70,7 @@ function sanitizeJsonCandidate(raw: string): string {
 
 function extractJson(raw: string): unknown {
   const candidate = sanitizeJsonCandidate(raw);
-  if (!candidate) return {};
+  if (!candidate) throw new Error("json_vazio");
 
   try {
     return JSON.parse(candidate);
@@ -144,12 +113,12 @@ function extractJson(raw: string): unknown {
       return JSON.parse(fixed);
     } catch {
       console.error("EXTRACT JSON IRRECUPERAVEL:", raw.slice(0, 600));
-      return {};
+      throw new Error("json_irrecuperavel");
     }
   }
 }
 
-export async function summarize(product: string, comments: { cid: string; text: string }[]) {
+export async function summarize(product: string, comments: { cid: string; text: string }[]): Promise<SummaryT> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) throw new Error("GEMINI_API_KEY ausente");
 
@@ -178,7 +147,7 @@ export async function summarize(product: string, comments: { cid: string; text: 
   });
   if (!r.ok) throw new Error("gemini " + r.status);
   const j = await r.json();
-  const txt = j.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}";
+  const txt = j.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
   return Summary.parse(extractJson(txt));
 }
 

@@ -11,7 +11,7 @@ const BROWSER_HEADERS = {
 
 async function getVqdToken(query: string): Promise<string | null> {
   const url = `https://duckduckgo.com/?q=${encodeURIComponent(query)}&ia=images&iax=images`;
-  const res = await fetch(url, { headers: BROWSER_HEADERS });
+  const res = await fetch(url, { headers: BROWSER_HEADERS, signal: AbortSignal.timeout(4500) });
   if (!res.ok) {
     console.warn("PRODUCT IMAGE DDG PAGE ERRO:", res.status);
     return null;
@@ -47,6 +47,7 @@ async function findImageCandidates(query: string): Promise<string[]> {
       Referer: "https://duckduckgo.com/",
       Accept: "application/json, text/javascript, */*; q=0.01",
     },
+    signal: AbortSignal.timeout(4500),
   });
 
   if (!res.ok) {
@@ -86,6 +87,7 @@ export async function ensureProductImage(productId: string, productName: string)
             "User-Agent": BROWSER_HEADERS["User-Agent"],
             Accept: "image/*,*/*;q=0.8",
           },
+          signal: AbortSignal.timeout(4500),
         });
         if (!imgRes.ok) continue;
 

@@ -134,6 +134,9 @@ export async function runAnalysis(productId: string, name: string) {
   const alertas_cronicos = clean(sum.alertas_cronicos);
   const elogios = clean(sum.elogios);
   const controversias = clean(sum.controversias);
+  if (alertas_cronicos.length === 0 && elogios.length === 0 && controversias.length === 0) {
+    throw new Error("analise_vazia_sem_citacoes");
+  }
 
   const candidateVideoIds = Array.from(new Set(kept.map(c => c.videoId)));
   const minCount = Math.min(MIN_VIDEOS_SHOWN, candidateVideoIds.length);
@@ -157,6 +160,9 @@ export async function runAnalysis(productId: string, name: string) {
   };
 
   const expires = new Date(Date.now() + TTL_DAYS * 864e5).toISOString();
+  if (alertas_cronicos.length === 0 && elogios.length === 0 && controversias.length === 0) {
+  throw new Error("analise vazia sem citacoes");
+}
   await db()
     .from("analyses")
     .upsert(
