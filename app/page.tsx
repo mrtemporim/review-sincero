@@ -9,15 +9,15 @@ export const revalidate = 300;
 const HOW = [
   [
     "Busque pelo modelo",
-    "Informe marca e modelo, como TCL 55P7K, para cruzar os relatos do produto certo.",
+    "Informe a marca e o modelo do produto (nunca somente um deles) e clique em Analisar.",
   ],
   [
     "Filtramos os comentários",
-    "Extraímos relatos de posse e uso real em reviews do YouTube, descartando spam, perguntas e hype.",
+    "Buscamos vídeos sobre o produto e filtramos apenas opiniões de quem comprou, descartando spam, perguntas e hype.",
   ],
   [
     "Confira a fonte original",
-    "Cada ponto apontado exige múltiplos relatos e traz os comentários originais com link direto.",
+    "Cada comentário traz o link direto para o vídeo de origem, caso você queira confirmar que é real.",
   ],
 ];
 
@@ -26,19 +26,14 @@ export default async function Home() {
 
   return (
     <>
-      <section className="pb-12 pt-4 sm:pb-16 sm:pt-10">
-        <p className="inline-flex items-center gap-2 rounded-md border border-line bg-surface px-3 py-1 text-xs font-medium text-muted">
-          <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true" />
-          Relatos reais de quem comprou
-        </p>
-
-        <h1 className="mt-5 max-w-3xl text-3xl font-bold leading-[1.1] tracking-tight sm:text-5xl">
-          O review elogiou.{" "}
+      <section className="pb-10 pt-0 sm:pb-12">
+        <h1 className="max-w-3xl text-3xl font-bold leading-[1.1] tracking-tight sm:text-5xl">
+          O influencer elogiou.{" "}
           <span className="text-muted">E quem comprou, o que diz?</span>
         </h1>
 
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-muted sm:text-lg">
-          Veja os problemas recorrentes e os pontos positivos que compradores relatam nos comentários dos reviews, com o trecho original de cada um.
+          Saiba o que consumidores reais estão falando do produto no YouTube.
         </p>
 
         <div className="mt-8 max-w-2xl">

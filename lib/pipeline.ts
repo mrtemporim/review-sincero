@@ -201,16 +201,12 @@ export async function processJob(jobId: string) {
     // Devolve a cota do dia já que a análise não foi concluída
     await d.rpc("refund_search_quota");
 
-    // Sem base suficiente de comentários, encerra direto como "failed" sem reprocessar à toa
-    const noRetry = errMsg === "poucos comentarios";
-    const nextStatus = noRetry || nextAttempt >= 3 ? "failed" : "pending";
-
     await d
       .from("search_jobs")
       .update({
-        status: nextStatus,
+        status: "failed",
         error: errMsg,
-        ...(nextStatus === "failed" ? { finished_at: new Date().toISOString() } : {}),
+        finished_at: new Date().toISOString(),
       })
       .eq("id", jobId);
   }

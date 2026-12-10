@@ -1,10 +1,12 @@
 import { geminiFetch } from "./geminiFetch";
 import { z } from "zod";
 
+const MIN_QUOTES_PER_ITEM = 2;
+
 const Item = z.object({
   titulo: z.string(),
   descricao: z.string(),
-  quote_ids: z.array(z.string()).min(2),
+  quote_ids: z.array(z.string()).default([]),
   keywords: z.array(z.string()).max(4).default([]),
 });
 
@@ -22,9 +24,26 @@ const QuoteKeywordsSchema = z.preprocess((val) => {
   return out;
 }, z.record(z.string(), z.array(z.string()))).default({});
 
+function filterWeakItems(rawList: unknown): unknown[] {
+  if (!Array.isArray(rawList)) return [];
+  return rawList.filter((it) => {
+    if (!it || typeof it !== "object") return false;
+    const qIds = (it as { quote_ids?: unknown }).quote_ids;
+    if (!Array.isArray(qIds)) return false;
+    const uniqueIds = new Set(qIds.filter((x): x is string => typeof x === "string" && x.trim().length > 0));
+    return uniqueIds.size >= MIN_QUOTES_PER_ITEM;
+  });
+}
+
 export const Summary = z.preprocess((raw) => {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  return { ...(raw as Record<string, unknown>) };
+  const obj = raw as Record<string, unknown>;
+  return {
+    ...obj,
+    alertas_cronicos: filterWeakItems(obj.alertas_cronicos),
+    elogios: filterWeakItems(obj.elogios),
+    controversias: filterWeakItems(obj.controversias),
+  };
 }, z.object({
   alertas_cronicos: z.array(Item).default([]),
   elogios: z.array(Item).default([]),

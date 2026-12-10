@@ -14,30 +14,96 @@ export type QuotesMap = Record<string, { excerpt: string; link: string; translat
 const TONE = {
   red: {
     dot: "bg-danger",
-    num: "text-danger",
+    iconColor: "text-danger",
     cardHover: "hover:border-danger/50",
   },
   green: {
     dot: "bg-success",
-    num: "text-success",
+    iconColor: "text-success",
     cardHover: "hover:border-success/50",
   },
   amber: {
     dot: "bg-warn",
-    num: "text-warn",
+    iconColor: "text-warn",
     cardHover: "hover:border-warn/50",
   },
 } as const;
 
+function TopicBadgeIcon({ tone }: { tone: keyof typeof TONE }) {
+  if (tone === "green") {
+    return (
+      <svg
+        className={`h-4 w-4 shrink-0 ${TONE.green.iconColor}`}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M7 10v12" />
+        <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
+      </svg>
+    );
+  }
+
+  if (tone === "red") {
+    return (
+      <svg
+        className={`h-4 w-4 shrink-0 ${TONE.red.iconColor}`}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M17 14V2" />
+        <path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" />
+      </svg>
+    );
+  }
+
+  return (
+    <svg
+      className={`h-4 w-4 shrink-0 ${TONE.amber.iconColor}`}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M8 3 4 7l4 4" />
+      <path d="M4 7h16" />
+      <path d="m16 21 4-4-4-4" />
+      <path d="M20 17H4" />
+    </svg>
+  );
+}
+
 function QuoteCard({
   quote,
+  dotClass,
 }: {
   quote: { excerpt: string; link: string; translated?: boolean };
+  dotClass: string;
 }) {
   return (
-    <blockquote className="rounded-lg border border-line bg-surface2/80 p-4">
-      <p className="whitespace-pre-line text-[15px] leading-relaxed text-ink/95">“{quote.excerpt}”</p>
-      <footer className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2.5 text-xs text-muted">
+    <blockquote className="rounded-lg border border-[#343B48] bg-[#1C2028] p-4 shadow-sm">
+      <div className="flex items-start gap-3">
+        <span
+          className={`mt-2 h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`}
+          aria-hidden="true"
+        />
+        <p className="whitespace-pre-line text-[15px] leading-relaxed text-[#F5F7FA]">
+          “{quote.excerpt}”
+        </p>
+      </div>
+      <footer className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line/80 pt-2.5 pl-4 text-xs text-muted">
         <span>
           {quote.translated
             ? "Relato no YouTube · Traduzido automaticamente"
@@ -93,7 +159,7 @@ export default function TopicSection({
   }
 
   return (
-    <section id={id} className="mt-12 scroll-mt-32">
+    <section id={id} className="mt-10 scroll-mt-32 first:mt-0">
       <div className="flex items-center gap-2.5">
         <span className={`h-2 w-2 rounded-full ${t.dot}`} aria-hidden="true" />
         <h2 className="text-xl font-bold tracking-tight sm:text-2xl">{title}</h2>
@@ -107,7 +173,6 @@ export default function TopicSection({
         {enrichedItems.map((it) => {
           const isOpen = Boolean(openCards[it.idx]);
           const hasQuotes = it.validQuotes.length > 0;
-          const indexLabel = String(it.idx + 1).padStart(2, "0");
 
           return (
             <article
@@ -127,13 +192,13 @@ export default function TopicSection({
               }`}
             >
               <div className="p-5">
-                <div className="flex items-baseline gap-2.5">
-                  <span className={`font-mono text-xs font-bold tracking-wider ${t.num}`}>
-                    {indexLabel}
+                <div className="flex items-start gap-3">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center">
+                    <TopicBadgeIcon tone={tone} />
                   </span>
                   <h3 className="text-base font-semibold leading-snug sm:text-lg">{it.titulo}</h3>
                 </div>
-                <p className="mt-2 text-sm leading-relaxed text-muted sm:text-[15px]">
+                <p className="mt-2 pl-8 text-sm leading-relaxed text-muted sm:text-[15px]">
                   {it.descricao}
                 </p>
               </div>
@@ -142,7 +207,7 @@ export default function TopicSection({
                 <div
                   className={`flex items-center justify-between border-t border-line px-5 py-3 text-xs font-medium transition ${
                     isOpen
-                      ? "bg-surface2 text-ink"
+                      ? "bg-[#181B22] text-ink"
                       : "bg-surface2/40 text-muted group-hover:bg-surface2/80 group-hover:text-ink"
                   }`}
                 >
@@ -172,10 +237,10 @@ export default function TopicSection({
               {isOpen && hasQuotes && (
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="cursor-default space-y-3 border-t border-line bg-bg/60 p-5"
+                  className="cursor-default space-y-3 border-t border-line bg-[#101216] p-5"
                 >
                   {it.validQuotes.map((q) => (
-                    <QuoteCard key={q} quote={quotes[q]} />
+                    <QuoteCard key={q} quote={quotes[q]} dotClass={t.dot} />
                   ))}
                 </div>
               )}

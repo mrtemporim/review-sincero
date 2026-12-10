@@ -121,78 +121,91 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
         ))}
       </nav>
 
-      <TopicSection
-        id="alertas"
-        tone="red"
-        title="O que o vídeo geralmente não conta"
-        subtitle="Problemas citados por compradores nos comentários."
-        items={s.alertas_cronicos}
-        quotes={s.quotes}
-        quoteKeywords={s.quote_keywords}
-      />
+      <div className="mt-8 lg:grid lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-8">
+        <div className="min-w-0 space-y-12">
+          <TopicSection
+            id="alertas"
+            tone="red"
+            title="O que o vídeo geralmente não conta"
+            subtitle="Problemas citados por compradores nos comentários."
+            items={s.alertas_cronicos}
+            quotes={s.quotes}
+            quoteKeywords={s.quote_keywords}
+          />
 
-      <TopicSection
-        id="elogios"
-        tone="green"
-        title="O que quem comprou elogia"
-        subtitle="Pontos positivos confirmados no uso."
-        items={s.elogios}
-        quotes={s.quotes}
-        quoteKeywords={s.quote_keywords}
-      />
+          <TopicSection
+            id="elogios"
+            tone="green"
+            title="O que quem comprou elogia"
+            subtitle="Pontos positivos confirmados no uso."
+            items={s.elogios}
+            quotes={s.quotes}
+            quoteKeywords={s.quote_keywords}
+          />
 
-      <TopicSection
-        id="divergencias"
-        tone="amber"
-        title="Onde os compradores discordam"
-        subtitle="Relatos que se contradizem."
-        items={s.controversias}
-        quotes={s.quotes}
-        quoteKeywords={s.quote_keywords}
-      />
+          <TopicSection
+            id="divergencias"
+            tone="amber"
+            title="Onde os compradores discordam"
+            subtitle="Relatos que se contradizem."
+            items={s.controversias}
+            quotes={s.quotes}
+            quoteKeywords={s.quote_keywords}
+          />
 
-      {s.limitacoes && (
-        <p className="mt-12 rounded-xl border border-dashed border-line p-4 text-sm text-muted">
-          <strong className="text-ink">Limitações:</strong> {s.limitacoes}
-        </p>
-      )}
+          {s.limitacoes && (
+            <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">
+              <strong className="text-ink">Limitações:</strong> {s.limitacoes}
+            </p>
+          )}
 
-      {videos.length > 0 && (
-        <section id="videos" className="mt-14 scroll-mt-32">
-          <h2 className="text-xl font-bold tracking-tight">Vídeos analisados</h2>
-          <p className="mt-1 text-sm text-muted">Fonte dos comentários: vídeos de review no YouTube.</p>
-          <div className="mt-4 grid gap-4 sm:grid-cols-3">
-            {videos.map((v) => (
-              <a
-                key={v.id}
-                href={`https://www.youtube.com/watch?v=${v.id}`}
-                target="_blank"
-                rel="noopener"
-                className="group card block overflow-hidden transition hover:border-brand/60"
-              >
-                {v.thumb && (
-                  <img src={v.thumb} alt="" loading="lazy" className="aspect-video w-full object-cover" />
-                )}
-                <div className="p-3">
-                  <p className="line-clamp-2 text-sm font-medium group-hover:text-brand">{v.title}</p>
-                  <p className="mt-1 text-xs text-muted">{v.channel} · YouTube</p>
-                </div>
-              </a>
-            ))}
+          <div id="compra" className="scroll-mt-32">
+            <AffiliateButtons productId={p.id} links={affiliateLinks(p.name)} />
           </div>
-        </section>
-      )}
 
-      <div id="compra" className="scroll-mt-32">
-        <AffiliateButtons productId={p.id} links={affiliateLinks(p.name)} />
+          <details className="text-sm text-muted">
+            <summary className="cursor-pointer font-medium text-ink">Como ler esta análise</summary>
+            <p className="mt-2 max-w-2xl">
+              O resumo foi organizado a partir de uma amostra de comentários públicos em vídeos de review no YouTube, exigindo mais de um relato por ponto apontado. Comentários não são verificados e podem não representar todos os compradores. Cada afirmação traz os trechos originais e o link para conferir. Não é uma avaliação oficial.
+            </p>
+          </details>
+        </div>
+
+        {videos.length > 0 && (
+          <aside id="videos" className="mt-12 scroll-mt-32 lg:sticky lg:top-28 lg:mt-0">
+            <div className="card p-4">
+              <h2 className="text-base font-bold tracking-tight">Vídeos analisados</h2>
+              <p className="mt-1 text-xs text-muted">Fonte dos comentários no YouTube.</p>
+              <div className="mt-4 space-y-3">
+                {videos.map((v) => (
+                  <a
+                    key={v.id}
+                    href={`https://www.youtube.com/watch?v=${v.id}`}
+                    target="_blank"
+                    rel="noopener"
+                    className="group flex items-start gap-3 rounded-lg border border-line/70 bg-surface2/50 p-2.5 transition hover:border-brand/60 hover:bg-surface2"
+                  >
+                    {v.thumb && (
+                      <img
+                        src={v.thumb}
+                        alt=""
+                        loading="lazy"
+                        className="aspect-video w-24 shrink-0 rounded object-cover"
+                      />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="line-clamp-2 text-xs font-medium leading-snug group-hover:text-brand">
+                        {v.title}
+                      </p>
+                      <p className="mt-1 truncate text-[11px] text-muted">{v.channel}</p>
+                    </div>
+                  </a>
+                ))}
+              </div>
+            </div>
+          </aside>
+        )}
       </div>
-
-      <details className="mt-8 text-sm text-muted">
-        <summary className="cursor-pointer font-medium text-ink">Como ler esta análise</summary>
-        <p className="mt-2 max-w-2xl">
-          O resumo foi organizado a partir de uma amostra de comentários públicos em vídeos de review no YouTube, exigindo mais de um relato por ponto apontado. Comentários não são verificados e podem não representar todos os compradores. Cada afirmação traz os trechos originais e o link para conferir. Não é uma avaliação oficial.
-        </p>
-      </details>
     </>
   );
 }
