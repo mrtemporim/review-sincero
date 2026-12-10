@@ -7,7 +7,83 @@ const HEADERS = {
   Accept: "application/json,image/*,*/*;q=0.8",
 };
 
-async function findWikimediaImage(productName: string): Promise<string | null> {
+async function isRelevantProductImage(
+  productName: string,
+  buffer: Buffer,
+  mimeType: string
+): Promise<boolean> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return true;
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType,
+                    data: buffer.toString("base64"),
+                  },
+                },
+                {
+                  text: `Esta imagem mostra claramente o produto "${productName}" (foto do produto ou do item em uso)? Responda APENAS "SIM" ou "NAO".`,
+                },
+              ],
+            },
+          ],
+        }),
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+
+    if (!res.ok) return false;
+    const data = await res.json();
+    const answer = String(data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "")
+      .trim()
+      .toUpperCase();
+
+    return answer.startsWith("SIM");
+  } catch {
+    return false;
+  }
+}
+
+async function findOpenverseCandidates(productName: string): Promise<string[]> {
+  try {
+    const params = new URLSearchParams({
+      q: `"${productName}"`,
+      page_size: "6",
+      mature: "false",
+    });
+
+    const res = await fetch(`https://api.openverse.org/v1/images/?${params.toString()}`, {
+      headers: HEADERS,
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return [];
+
+    const data = await res.json();
+    const results: { url?: string; thumbnail?: string; title?: string }[] = data.results ?? [];
+    const urls: string[] = [];
+
+    for (const item of results) {
+      if (item.url && /^https?:\/\//i.test(item.url)) urls.push(item.url);
+      else if (item.thumbnail && /^https?:\/\//i.test(item.thumbnail)) urls.push(item.thumbnail);
+    }
+
+    return Array.from(new Set(urls));
+  } catch {
+    return [];
+  }
+}
+
+async function findWikimediaCandidates(productName: string): Promise<string[]> {
   try {
     const params = new URLSearchParams({
       action: "query",
@@ -15,8 +91,8 @@ async function findWikimediaImage(productName: string): Promise<string | null> {
       origin: "*",
       generator: "search",
       gsrnamespace: "6",
-      gsrsearch: `${productName} filetype:bitmap`,
-      gsrlimit: "6",
+      gsrsearch: `"${productName}" filetype:bitmap`,
+      gsrlimit: "5",
       prop: "imageinfo",
       iiprop: "url|mime|size",
     });
@@ -25,13 +101,11 @@ async function findWikimediaImage(productName: string): Promise<string | null> {
       headers: HEADERS,
       signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) {
-      console.warn("WIKIMEDIA HTTP ERRO:", res.status);
-      return null;
-    }
+    if (!res.ok) return [];
 
     const data = await res.json();
     const pages = Object.values((data?.query?.pages ?? {}) as Record<string, any>);
+    const urls: string[] = [];
 
     for (const page of pages) {
       const info = page?.imageinfo?.[0];
@@ -46,62 +120,12 @@ async function findWikimediaImage(productName: string): Promise<string | null> {
         !mime.includes("svg") &&
         size >= 4000
       ) {
-        return url;
+        urls.push(url);
       }
     }
 
-    return null;
-  } catch (e) {
-    console.warn("WIKIMEDIA EXCEPTION:", e);
-    return null;
-  }
-}
-
-async function findGoogleCseCandidates(productName: string): Promise<string[]> {
-  const key = process.env.GOOGLE_CSE_KEY?.trim();
-  const cx = process.env.GOOGLE_CSE_CX?.trim();
-  if (!key || !cx) {
-    console.warn("GOOGLE CSE: env ausente", { hasKey: Boolean(key), hasCx: Boolean(cx) });
-    return [];
-  }
-
-  try {
-    const query = `${productName} produto -review -unboxing -usado`;
-    const params = new URLSearchParams({
-      key,
-      cx,
-      q: query,
-      searchType: "image",
-      num: "6",
-      safe: "active",
-      gl: "br",
-      hl: "pt",
-    });
-
-    const res = await fetch(`https://www.googleapis.com/customsearch/v1?${params.toString()}`, {
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!res.ok) {
-      const txt = await res.text().catch(() => "");
-      console.warn("GOOGLE CSE HTTP ERRO:", res.status, txt.slice(0, 300));
-      return [];
-    }
-
-    const data = await res.json();
-    const items: { link?: string; image?: { thumbnailLink?: string } }[] = data.items ?? [];
-    console.log("GOOGLE CSE ITEMS:", productName, items.length);
-
-    const urls: string[] = [];
-    for (const item of items) {
-      if (item.link && /^https?:\/\//i.test(item.link)) urls.push(item.link);
-      if (item.image?.thumbnailLink && /^https?:\/\//i.test(item.image.thumbnailLink)) {
-        urls.push(item.image.thumbnailLink);
-      }
-    }
-
-    return Array.from(new Set(urls));
-  } catch (e) {
-    console.warn("GOOGLE CSE EXCEPTION:", e);
+    return urls;
+  } catch {
     return [];
   }
 }
@@ -118,11 +142,12 @@ export async function ensureProductImage(productId: string, productName: string)
 
     if (existing?.image_url) return existing.image_url;
 
-    const wikiUrl = await findWikimediaImage(productName);
-    const cseUrls = await findGoogleCseCandidates(productName);
-    const candidates = Array.from(new Set([wikiUrl, ...cseUrls].filter((u): u is string => Boolean(u))));
+    const [openverseUrls, wikiUrls] = await Promise.all([
+      findOpenverseCandidates(productName),
+      findWikimediaCandidates(productName),
+    ]);
 
-    console.log("PRODUCT IMAGE CANDIDATES:", productName, { wiki: Boolean(wikiUrl), cseCount: cseUrls.length });
+    const candidates = Array.from(new Set([...wikiUrls, ...openverseUrls])).slice(0, 5);
     if (!candidates.length) return null;
 
     for (const sourceUrl of candidates) {
@@ -135,12 +160,9 @@ export async function ensureProductImage(productId: string, productName: string)
           },
           signal: AbortSignal.timeout(4500),
         });
-        if (!imgRes.ok) {
-          console.warn("IMAGE DOWNLOAD FAIL:", imgRes.status, sourceUrl.slice(0, 100));
-          continue;
-        }
+        if (!imgRes.ok) continue;
 
-        const contentType = (imgRes.headers.get("content-type") ?? "").toLowerCase();
+        const contentType = (imgRes.headers.get("content-type") ?? "").toLowerCase().split(";")[0].trim();
         if (!contentType.startsWith("image/") || contentType.includes("svg")) continue;
 
         const ext = contentType.includes("png")
@@ -150,7 +172,10 @@ export async function ensureProductImage(productId: string, productName: string)
             : "jpg";
 
         const buffer = Buffer.from(await imgRes.arrayBuffer());
-        if (buffer.byteLength < 2048 || buffer.byteLength > 5 * 1024 * 1024) continue;
+        if (buffer.byteLength < 2048 || buffer.byteLength > 4 * 1024 * 1024) continue;
+
+        const valid = await isRelevantProductImage(productName, buffer, contentType);
+        if (!valid) continue;
 
         const filePath = `${productId}.${ext}`;
         const { error: uploadError } = await supabase.storage
@@ -160,10 +185,7 @@ export async function ensureProductImage(productId: string, productName: string)
             upsert: true,
           });
 
-        if (uploadError) {
-          console.warn("STORAGE UPLOAD ERRO:", uploadError.message);
-          return null;
-        }
+        if (uploadError) return null;
 
         const { data: publicUrlData } = supabase.storage
           .from(BUCKET)
@@ -177,22 +199,16 @@ export async function ensureProductImage(productId: string, productName: string)
           .update({ image_url: publicUrl })
           .eq("id", productId);
 
-        if (dbError) {
-          console.warn("DB UPDATE IMAGE ERRO:", dbError.message);
-          return null;
-        }
+        if (dbError) return null;
 
-        console.log("PRODUCT IMAGE SAVED:", productName, publicUrl);
         return publicUrl;
-      } catch (e) {
-        console.warn("IMAGE FETCH EXCEPTION:", sourceUrl.slice(0, 80), e);
+      } catch {
         continue;
       }
     }
 
     return null;
-  } catch (err) {
-    console.warn("PRODUCT IMAGE FATAL:", err);
+  } catch {
     return null;
   }
 }
