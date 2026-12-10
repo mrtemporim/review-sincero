@@ -13,7 +13,10 @@ async function isRelevantProductImage(
   mimeType: string
 ): Promise<boolean> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return true;
+  if (!apiKey) {
+    console.warn("IMG GEMINI SKIP: GEMINI_API_KEY ausente");
+    return true;
+  }
 
   try {
     const res = await fetch(
@@ -32,7 +35,7 @@ async function isRelevantProductImage(
                   },
                 },
                 {
-                  text: `Esta imagem mostra claramente o produto "${productName}" (foto do produto ou do item em uso)? Responda APENAS "SIM" ou "NAO".`,
+                  text: `Esta imagem mostra claramente o produto "${productName}" ou um produto muito semelhante da mesma linha/tipo (foto do produto ou do item em uso, sem ser logo genérico ou objeto nada a ver)? Responda APENAS "SIM" ou "NAO".`,
                 },
               ],
             },
@@ -42,22 +45,29 @@ async function isRelevantProductImage(
       }
     );
 
-    if (!res.ok) return false;
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      console.warn("IMG GEMINI HTTP ERRO:", productName, res.status, errText.slice(0, 200));
+      return false;
+    }
+
     const data = await res.json();
     const answer = String(data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "")
       .trim()
       .toUpperCase();
 
+    console.log("IMG GEMINI:", productName, "->", answer || "(vazio)");
     return answer.startsWith("SIM");
-  } catch {
+  } catch (e) {
+    console.warn("IMG GEMINI EXCEPTION:", productName, e);
     return false;
   }
 }
 
-async function findOpenverseCandidates(productName: string): Promise<string[]> {
+async function findOpenverseCandidates(query: string, exact = true): Promise<string[]> {
   try {
     const params = new URLSearchParams({
-      q: `"${productName}"`,
+      q: exact ? `"${query}"` : query,
       page_size: "6",
       mature: "false",
     });
@@ -66,10 +76,13 @@ async function findOpenverseCandidates(productName: string): Promise<string[]> {
       headers: HEADERS,
       signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) return [];
+    if (!res.ok) {
+      console.warn("IMG OPENVERSE HTTP:", query, res.status);
+      return [];
+    }
 
     const data = await res.json();
-    const results: { url?: string; thumbnail?: string; title?: string }[] = data.results ?? [];
+    const results: { url?: string; thumbnail?: string }[] = data.results ?? [];
     const urls: string[] = [];
 
     for (const item of results) {
@@ -78,20 +91,22 @@ async function findOpenverseCandidates(productName: string): Promise<string[]> {
     }
 
     return Array.from(new Set(urls));
-  } catch {
+  } catch (e) {
+    console.warn("IMG OPENVERSE ERR:", query, e);
     return [];
   }
 }
 
-async function findWikimediaCandidates(productName: string): Promise<string[]> {
+async function findWikimediaCandidates(query: string, exact = true): Promise<string[]> {
   try {
+    const searchTerm = exact ? `"${query}" filetype:bitmap` : `${query} filetype:bitmap`;
     const params = new URLSearchParams({
       action: "query",
       format: "json",
       origin: "*",
       generator: "search",
       gsrnamespace: "6",
-      gsrsearch: `"${productName}" filetype:bitmap`,
+      gsrsearch: searchTerm,
       gsrlimit: "5",
       prop: "imageinfo",
       iiprop: "url|mime|size",
@@ -101,7 +116,10 @@ async function findWikimediaCandidates(productName: string): Promise<string[]> {
       headers: HEADERS,
       signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) return [];
+    if (!res.ok) {
+      console.warn("IMG WIKI HTTP:", query, res.status);
+      return [];
+    }
 
     const data = await res.json();
     const pages = Object.values((data?.query?.pages ?? {}) as Record<string, any>);
@@ -125,90 +143,144 @@ async function findWikimediaCandidates(productName: string): Promise<string[]> {
     }
 
     return urls;
-  } catch {
+  } catch (e) {
+    console.warn("IMG WIKI ERR:", query, e);
     return [];
   }
+}
+
+async function tryCandidates(
+  productId: string,
+  productName: string,
+  candidates: string[]
+): Promise<string | null> {
+  const supabase = db();
+
+  for (const sourceUrl of candidates) {
+    try {
+      const imgRes = await fetch(sourceUrl, {
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+          Accept: "image/*,*/*;q=0.8",
+        },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!imgRes.ok) {
+        console.warn("IMG FETCH HTTP:", sourceUrl, imgRes.status);
+        continue;
+      }
+
+      const contentType = (imgRes.headers.get("content-type") ?? "").toLowerCase().split(";")[0].trim();
+      if (!contentType.startsWith("image/") || contentType.includes("svg")) continue;
+
+      const ext = contentType.includes("png")
+        ? "png"
+        : contentType.includes("webp")
+          ? "webp"
+          : "jpg";
+
+      const buffer = Buffer.from(await imgRes.arrayBuffer());
+      if (buffer.byteLength < 2048 || buffer.byteLength > 4 * 1024 * 1024) continue;
+
+      const valid = await isRelevantProductImage(productName, buffer, contentType);
+      if (!valid) continue;
+
+      const filePath = `${productId}.${ext}`;
+      const { error: uploadError } = await supabase.storage
+        .from(BUCKET)
+        .upload(filePath, buffer, {
+          contentType,
+          upsert: true,
+        });
+
+      if (uploadError) {
+        console.warn("IMG UPLOAD ERRO:", uploadError.message);
+        return null;
+      }
+
+      const { data: publicUrlData } = supabase.storage
+        .from(BUCKET)
+        .getPublicUrl(filePath);
+
+      const publicUrl = publicUrlData?.publicUrl ?? null;
+      if (!publicUrl) return null;
+
+      const { error: dbError } = await supabase
+        .from("products")
+        .update({ image_url: publicUrl })
+        .eq("id", productId);
+
+      if (dbError) {
+        console.warn("IMG DB UPDATE ERRO:", dbError.message);
+        return null;
+      }
+
+      console.log("IMG SALVA:", productName, publicUrl);
+      return publicUrl;
+    } catch (e) {
+      console.warn("IMG CANDIDATE ERR:", sourceUrl, e);
+      continue;
+    }
+  }
+
+  return null;
 }
 
 export async function ensureProductImage(productId: string, productName: string): Promise<string | null> {
   try {
     const supabase = db();
 
-    const { data: existing } = await supabase
+    const { data: prod } = await supabase
       .from("products")
-      .select("image_url")
+      .select("image_url, brand, category_sub")
       .eq("id", productId)
       .maybeSingle();
 
-    if (existing?.image_url) return existing.image_url;
+    if (prod?.image_url) return prod.image_url;
 
-    const [openverseUrls, wikiUrls] = await Promise.all([
-      findOpenverseCandidates(productName),
-      findWikimediaCandidates(productName),
+    const [ovExact, wkExact] = await Promise.all([
+      findOpenverseCandidates(productName, true),
+      findWikimediaCandidates(productName, true),
     ]);
 
-    const candidates = Array.from(new Set([...wikiUrls, ...openverseUrls])).slice(0, 5);
-    if (!candidates.length) return null;
+    const exactCandidates = Array.from(new Set([...wkExact, ...ovExact])).slice(0, 5);
+    console.log("IMG EXATA:", productName, { wiki: wkExact.length, openverse: ovExact.length });
 
-    for (const sourceUrl of candidates) {
-      try {
-        const imgRes = await fetch(sourceUrl, {
-          headers: {
-            "User-Agent":
-              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            Accept: "image/*,*/*;q=0.8",
-          },
-          signal: AbortSignal.timeout(4500),
-        });
-        if (!imgRes.ok) continue;
+    if (exactCandidates.length > 0) {
+      const saved = await tryCandidates(productId, productName, exactCandidates);
+      if (saved) return saved;
+    }
 
-        const contentType = (imgRes.headers.get("content-type") ?? "").toLowerCase().split(";")[0].trim();
-        if (!contentType.startsWith("image/") || contentType.includes("svg")) continue;
+    const brand = (prod?.brand || productName.split(/\s+/)[0] || "").trim();
+    const subLabel =
+      prod?.category_sub === "tvs"
+        ? "TV"
+        : prod?.category_sub === "celulares"
+          ? "smartphone"
+          : prod?.category_sub === "fones"
+            ? "headphones"
+            : prod?.category_sub === "air-fryers"
+              ? "air fryer"
+              : "";
 
-        const ext = contentType.includes("png")
-          ? "png"
-          : contentType.includes("webp")
-            ? "webp"
-            : "jpg";
-
-        const buffer = Buffer.from(await imgRes.arrayBuffer());
-        if (buffer.byteLength < 2048 || buffer.byteLength > 4 * 1024 * 1024) continue;
-
-        const valid = await isRelevantProductImage(productName, buffer, contentType);
-        if (!valid) continue;
-
-        const filePath = `${productId}.${ext}`;
-        const { error: uploadError } = await supabase.storage
-          .from(BUCKET)
-          .upload(filePath, buffer, {
-            contentType,
-            upsert: true,
-          });
-
-        if (uploadError) return null;
-
-        const { data: publicUrlData } = supabase.storage
-          .from(BUCKET)
-          .getPublicUrl(filePath);
-
-        const publicUrl = publicUrlData?.publicUrl ?? null;
-        if (!publicUrl) return null;
-
-        const { error: dbError } = await supabase
-          .from("products")
-          .update({ image_url: publicUrl })
-          .eq("id", productId);
-
-        if (dbError) return null;
-
-        return publicUrl;
-      } catch {
-        continue;
+    const fallbackQuery = [brand, subLabel].filter(Boolean).join(" ").trim();
+    if (fallbackQuery && fallbackQuery.toLowerCase() !== productName.toLowerCase()) {
+      const [ovFb, wkFb] = await Promise.all([
+        findOpenverseCandidates(fallbackQuery, false),
+        findWikimediaCandidates(fallbackQuery, false),
+      ]);
+      const fbCandidates = Array.from(new Set([...wkFb, ...ovFb])).slice(0, 5);
+      console.log("IMG FALLBACK:", fallbackQuery, { wiki: wkFb.length, openverse: ovFb.length });
+      if (fbCandidates.length > 0) {
+        return await tryCandidates(productId, productName, fbCandidates);
       }
     }
 
+    console.log("IMG SEM RESULTADO VALIDO:", productName);
     return null;
-  } catch {
+  } catch (err) {
+    console.warn("IMG FATAL:", productName, err);
     return null;
   }
 }
