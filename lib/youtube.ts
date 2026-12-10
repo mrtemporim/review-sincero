@@ -5,35 +5,35 @@ const SPECULATION_RE =
   /\b(rumor|rumores|leak|leaks|vazamento|vazamentos|concept|conceito|render|renders|unreleased|o que esperar|quando lan[çc]a|data de lan[çc]amento|previs[ãa]o|especula[çc][ãa]o|tudo o que sabemos)\b/i;
 
 const REAL_REVIEW_RE =
-  /\b(review|an[áa]lise|unboxing|vale a pena|compensa|testei|usei|dias de uso|meses de uso|primeiras impress[õo]es|hands[\s-]?on|camera test|teste de c[âa]mera|bateria|comparativo)\b/i;
+  /\b(review|resenha|an[áa]lise|unboxing|vale a pena|compensa|testei|usei|dias de uso|meses de uso|primeiras impress[õo]es|hands[\s-]?on|camera test|teste de c[âa]mera|bateria|comparativo|contratipo|fixa[çc][ãa]o|proje[çc][ãa]o|opini[ãa]o)\b/i;
 
 export async function searchVideos(name: string, max = 6) {
   const p = new URLSearchParams({
     part: "snippet",
-    q: `${name} review`,
+    q: `${name} review OR resenha`,
     type: "video",
-    maxResults: "12",
+    maxResults: "15",
     regionCode: "BR",
     relevanceLanguage: "pt",
-    videoDuration: "medium",
     key: key(),
   });
   const r = await fetch(`${BASE}/search?${p}`);
   if (!r.ok) throw new Error("youtube search " + r.status);
   const j = await r.json();
-  return (j.items ?? [])
-    .filter((i: any) => {
-      const title = String(i.snippet?.title ?? "");
-      if (SPECULATION_RE.test(title)) return false;
-      return REAL_REVIEW_RE.test(title);
-    })
-    .slice(0, max)
-    .map((i: any) => ({
-      id: i.id.videoId as string,
-      title: i.snippet.title as string,
-      channel: i.snippet.channelTitle as string,
-      thumb: (i.snippet.thumbnails?.medium?.url ?? "") as string,
-    }));
+  const items = (j.items ?? []).filter((i: any) => {
+    const title = String(i.snippet?.title ?? "");
+    return !SPECULATION_RE.test(title);
+  });
+
+  const preferred = items.filter((i: any) => REAL_REVIEW_RE.test(String(i.snippet?.title ?? "")));
+  const chosen = preferred.length >= 2 ? preferred : items;
+
+  return chosen.slice(0, max).map((i: any) => ({
+    id: i.id.videoId as string,
+    title: i.snippet.title as string,
+    channel: i.snippet.channelTitle as string,
+    thumb: (i.snippet.thumbnails?.medium?.url ?? "") as string,
+  }));
 }
 
 export async function fetchComments(videoId: string, pages = 2) {
@@ -69,7 +69,7 @@ export function prefilter(cs: { id: string; videoId: string; text: string }[]) {
   const seen = new Set<string>();
   return cs.filter((c) => {
     const t = c.text.trim();
-    if (t.length < 60 || /https?:\/\//i.test(t)) return false;
+    if (t.length < 35 || /https?:\/\//i.test(t)) return false;
     if (!/[a-zA-ZÀ-ú]{3,}/.test(t)) return false;
     const k = t.toLowerCase().slice(0, 80);
     if (seen.has(k)) return false;

@@ -77,12 +77,12 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
           <img
             src={p.image_url}
             alt=""
-            className="hidden h-24 w-24 shrink-0 rounded-lg bg-white object-contain p-2 sm:block"
+            className="h-16 w-16 shrink-0 rounded-lg bg-white object-contain p-1.5 sm:h-24 sm:w-24 sm:p-2"
           />
         ) : (
-          <span className="hidden h-24 w-24 shrink-0 place-items-center rounded-lg bg-surface2 text-4xl font-bold text-brand sm:grid">
-            {p.name[0]}
-          </span>
+          <span className="grid h-16 w-16 shrink-0 place-items-center rounded-lg bg-surface2 text-2xl font-bold text-brand sm:h-24 sm:w-24 sm:text-4xl">
+    {p.name[0]}
+  </span> 
         )}
         <div className="min-w-0">
           {subLabel && <p className="text-xs font-medium text-brand">{subLabel}</p>}
