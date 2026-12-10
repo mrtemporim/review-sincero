@@ -7,20 +7,22 @@ const HEADERS = {
   Accept: "application/json,image/*,*/*;q=0.8",
 };
 
+function getGeminiModel(): string {
+  return process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+}
+
 async function isRelevantProductImage(
   productName: string,
   buffer: Buffer,
   mimeType: string
 ): Promise<boolean> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) {
-    console.warn("IMG GEMINI SKIP: GEMINI_API_KEY ausente");
-    return true;
-  }
+  if (!apiKey) return true;
 
   try {
+    const model = getGeminiModel();
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -35,7 +37,7 @@ async function isRelevantProductImage(
                   },
                 },
                 {
-                  text: `Esta imagem mostra claramente o produto "${productName}" ou um produto muito semelhante da mesma linha/tipo (foto do produto ou do item em uso, sem ser logo genérico ou objeto nada a ver)? Responda APENAS "SIM" ou "NAO".`,
+                  text: `Esta imagem mostra claramente o produto "${productName}" ou um produto muito semelhante da mesma linha/tipo (foto do produto ou do item em uso, sem ser logo genérico ou objeto sem relação)? Responda APENAS "SIM" ou "NAO".`,
                 },
               ],
             },
@@ -87,7 +89,7 @@ async function findOpenverseCandidates(query: string, exact = true): Promise<str
 
     for (const item of results) {
       if (item.url && /^https?:\/\//i.test(item.url)) urls.push(item.url);
-      else if (item.thumbnail && /^https?:\/\//i.test(item.thumbnail)) urls.push(item.thumbnail);
+      if (item.thumbnail && /^https?:\/\//i.test(item.thumbnail)) urls.push(item.thumbnail);
     }
 
     return Array.from(new Set(urls));
@@ -127,22 +129,23 @@ async function findWikimediaCandidates(query: string, exact = true): Promise<str
 
     for (const page of pages) {
       const info = page?.imageinfo?.[0];
-      const url: string | undefined = info?.url;
+      const rawUrl: string | undefined = info?.url;
       const mime: string = String(info?.mime ?? "").toLowerCase();
       const size: number = Number(info?.size ?? 0);
 
       if (
-        url &&
-        /^https?:\/\//i.test(url) &&
+        rawUrl &&
+        /^https?:\/\//i.test(rawUrl) &&
         mime.startsWith("image/") &&
         !mime.includes("svg") &&
         size >= 4000
       ) {
-        urls.push(url);
+        const cleanUrl = rawUrl.split("?")[0];
+        urls.push(cleanUrl);
       }
     }
 
-    return urls;
+    return Array.from(new Set(urls));
   } catch (e) {
     console.warn("IMG WIKI ERR:", query, e);
     return [];
@@ -160,9 +163,9 @@ async function tryCandidates(
     try {
       const imgRes = await fetch(sourceUrl, {
         headers: {
-          "User-Agent":
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-          Accept: "image/*,*/*;q=0.8",
+          "User-Agent": "ReviewSinceroBot/1.0 (https://review-sincero-one.vercel.app)",
+          Referer: "https://commons.wikimedia.org/",
+          Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
         },
         signal: AbortSignal.timeout(4500),
       });
@@ -244,7 +247,7 @@ export async function ensureProductImage(productId: string, productName: string)
       findWikimediaCandidates(productName, true),
     ]);
 
-    const exactCandidates = Array.from(new Set([...wkExact, ...ovExact])).slice(0, 5);
+    const exactCandidates = Array.from(new Set([...wkExact, ...ovExact])).slice(0, 6);
     console.log("IMG EXATA:", productName, { wiki: wkExact.length, openverse: ovExact.length });
 
     if (exactCandidates.length > 0) {
@@ -270,7 +273,7 @@ export async function ensureProductImage(productId: string, productName: string)
         findOpenverseCandidates(fallbackQuery, false),
         findWikimediaCandidates(fallbackQuery, false),
       ]);
-      const fbCandidates = Array.from(new Set([...wkFb, ...ovFb])).slice(0, 5);
+      const fbCandidates = Array.from(new Set([...wkFb, ...ovFb])).slice(0, 6);
       console.log("IMG FALLBACK:", fallbackQuery, { wiki: wkFb.length, openverse: ovFb.length });
       if (fbCandidates.length > 0) {
         return await tryCandidates(productId, productName, fbCandidates);
